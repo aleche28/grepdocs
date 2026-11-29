@@ -226,8 +226,12 @@ GrepDocs, not reading documentation.
   viewer (**done** — `docs/prd/071-document-viewer.md`: rendered client-side with react-markdown
   and GitHub's sanitizing allow-list, or raw with `?view=raw`; path, branch, synced commit and a
   GitHub link; relative links to synced documents open in the viewer, other relative links and
-  images point at GitHub at the synced commit). The project itself is **done** (routing, API
-  client, query client, lint/format, CI), and so is every screen of this phase.
+  images point at GitHub at the synced commit); visual design pass (**done**: design tokens with
+  light and dark themes, base controls, self-hosted fonts and icons, the app shell, a docs-site
+  layout for the repository and document pages, restyled management pages with status pills and
+  row menus, a real login page, and consistent empty and loading states on every page). The
+  project itself is **done** (routing, API client, query client, lint/format, CI), and so is every
+  screen of this phase.
 - A documented way to run the API and the UI together locally (dev-server proxy, so the session
   cookie stays same-origin). **Done** — `make run` + `make ui-dev`, README "Run the API and the UI
   together".

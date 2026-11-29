@@ -30,7 +30,8 @@ it themselves, comes later.
   page that shows whether each one is up to date, updates it on request or each time you open
   GrepDocs, and lets you change its branch or stop following it, each repository's documents as a
   folder tree, and each document formatted as on GitHub or as plain source, with links between
-  documents that keep you in GrepDocs.
+  documents that keep you in GrepDocs. The app also has a consistent look, in light and dark, with a
+  proper sign-in page and clear empty and loading states on every page.
 
 ## Next
 
