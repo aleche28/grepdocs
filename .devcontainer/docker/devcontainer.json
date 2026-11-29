@@ -1,0 +1,52 @@
+// Opt-in variant of ../devcontainer.json with Docker-in-Docker, for building and testing images
+// (Phase 5: #122, #123, #169). Pick it with "Dev Containers: Reopen in Container" only for that
+// work, and switch back afterwards. Everything but "name" and the docker-in-docker feature must
+// match ../devcontainer.json: keep the two in sync.
+//
+// SECURITY: the feature makes the container privileged, and vscode has passwordless sudo, so
+// anything running in it (an agent included) is effectively root on the host. Its own daemon only
+// keeps it off the host's Docker socket, nothing more.
+{
+  "name": "GrepDocs (Docker-in-Docker)",
+  "dockerComposeFile": ["../../docker-compose.yml", "../docker-compose.yml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/grepdocs",
+  "remoteUser": "vscode",
+
+  "features": {
+    // nvm only: post-create.sh installs the Node version in src/ui/.nvmrc, the file CI reads
+    "ghcr.io/devcontainers/features/node:1": { "version": "none" },
+    "ghcr.io/devcontainers/features/github-cli:1": {},
+    // Docker CE, not Moby: Moby has no packages for Debian trixie, the base image's release.
+    // Docker and Compose are pinned here, bumped by hand; buildx cannot be: with "moby": false the
+    // feature always installs its latest release.
+    "ghcr.io/devcontainers/features/docker-in-docker:4": {
+      "moby": false,
+      "version": "29.10.1",
+      "dockerDashComposeVersion": "5.8.0"
+    }
+  },
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  // The OAuth callbacks (GOOGLE_REDIRECT_URL, GITHUB_REDIRECT_URL) and FRONTEND_URL name
+  // localhost:3000 and localhost:5173, so both must be forwarded to the same local port: fail
+  // rather than silently pick another one. Postgres, Redis and pgAdmin are published by compose.
+  "forwardPorts": [3000, 5173],
+  "portsAttributes": {
+    "3000": { "label": "API", "requireLocalPort": true, "onAutoForward": "silent" },
+    "5173": { "label": "UI", "requireLocalPort": true, "onAutoForward": "notify" }
+  },
+
+  "customizations": {
+    "vscode": {
+      // formatting settings come from .vscode/settings.json, shared with the host
+      "extensions": [
+        "golang.go",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "anthropic.claude-code"
+      ]
+    }
+  }
+}

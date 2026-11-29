@@ -34,13 +34,25 @@ Dev container rules worth preserving:
   directory, so its login survives a rebuild too. Keep the native installer rather than the
   `claude-code` dev container feature: the feature needs npm at build time, when the image has
   only nvm, and would install a second, outdated Node (details in `post-create.sh`).
-- Docker comes from the `docker-in-docker` feature: the container runs its own daemon (Docker CE,
-  since Moby has no trixie packages, hence `"moby": false`), and is privileged for it. Never mount
-  the host's `/var/run/docker.sock` or switch to `docker-outside-of-docker`: that would give agents
-  running inside the container the host's Docker daemon, which is root on the host.
-- That inner daemon is not the one running the infra: `make infra-*` inside the container starts a
-  second, separate Postgres/Redis/pgAdmin, while the app reaches the compose ones through
-  `DATABASE_URL`/`REDIS_ADDR`. Manage the real infra with `make infra-*` on the host.
+- The default container has no Docker CLI or socket and is not privileged, on purpose: agents run
+  in it with auto-approved tool calls, and either would give them root on the host. Never mount the
+  host's `/var/run/docker.sock` or add `docker-outside-of-docker`.
+- `.devcontainer/docker/devcontainer.json` is the opt-in variant with the `docker-in-docker`
+  feature, for building and testing images (Phase 5). It is **privileged** (the feature sets it),
+  and `vscode` has passwordless sudo, so anything in it is effectively root on the host: its own
+  daemon keeps it off the host's socket, nothing more. Use it only for that work and switch back.
+  It must match `.devcontainer/devcontainer.json` except for `name` and that feature; each config
+  has its own `devcontainer-lock.json`. It uses Docker CE (`"moby": false`: Moby has no trixie
+  packages), with Docker and Compose pinned in the feature options and bumped by hand; buildx
+  cannot be pinned.
+- Both configs share the compose project, so switching between them recreates the `dev` container.
+  The variant's daemon keeps its data in two volumes per config ID, `dind-var-lib-docker-*` and
+  `dind-var-lib-containerd-*`, that pile up across rebuilds. Remove the unused ones from the host
+  with `docker volume rm $(docker volume ls -q --filter dangling=true --filter name=dind-var-lib-)`.
+- `make infra-*` refuses to run when `GREPDOCS_DEV_CONTAINER` is set (by
+  `.devcontainer/docker-compose.yml`): in the Docker variant it would start a second, empty
+  Postgres/Redis/pgAdmin on the container's `localhost`, while the app uses the compose services.
+  Run it on the host.
 Health check: <http://localhost:3000/api/ping> returns `pong`.
 
 Interactive API docs (Swagger UI) are at <http://localhost:3000/api/docs>, mounted only when `ENV`

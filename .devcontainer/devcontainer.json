@@ -1,5 +1,7 @@
 // Dev container for GrepDocs: Go, Node, and every tool the Makefile and CI use, plus Postgres,
 // Redis and pgAdmin from the root docker-compose.yml. See "Dev container" in README.md.
+// Unprivileged and without Docker on purpose; docker/devcontainer.json is the opt-in variant with
+// Docker-in-Docker, for image work only. Keep the two in sync.
 {
   "name": "GrepDocs",
   "dockerComposeFile": ["../docker-compose.yml", "docker-compose.yml"],
@@ -10,11 +12,7 @@
   "features": {
     // nvm only: post-create.sh installs the Node version in src/ui/.nvmrc, the file CI reads
     "ghcr.io/devcontainers/features/node:1": { "version": "none" },
-    "ghcr.io/devcontainers/features/github-cli:1": {},
-    // A Docker daemon of its own, not the host's socket: agents in the container never reach the
-    // host daemon. Needs a privileged container (the feature sets it). Docker CE, not Moby: Moby has
-    // no packages for Debian trixie, the base image's release.
-    "ghcr.io/devcontainers/features/docker-in-docker:4": { "moby": false }
+    "ghcr.io/devcontainers/features/github-cli:1": {}
   },
 
   "postCreateCommand": "bash .devcontainer/post-create.sh",

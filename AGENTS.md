@@ -57,8 +57,10 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
 
 - The `ui-*` targets, and `make ci` (it runs `ui-ci`), need `node_modules`: run `make ui-install`
   once, and again after `package-lock.json` changes.
-- The dev container runs its own Docker daemon (Docker-in-Docker), not the host's: `make infra-*`
-  inside it starts a separate copy of the infra. Run `make infra-*` on the host.
+- Run `make infra-*` on the host, never in the dev container: the Makefile refuses there. The
+  default dev container has no Docker on purpose; `.devcontainer/docker/` is a privileged opt-in
+  variant for image work only (root on the host from inside it: see
+  `docs/agents/dev-environment.md`).
 - Health check: <http://localhost:3000/api/ping> returns `pong`.
 
 ## Rules most tasks need
