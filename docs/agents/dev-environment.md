@@ -48,7 +48,7 @@ Dev container rules worth preserving:
 - Both configs share the compose project, so switching between them recreates the `dev` container.
   The variant's daemon keeps its data in two volumes per config ID, `dind-var-lib-docker-*` and
   `dind-var-lib-containerd-*`, that pile up across rebuilds. Remove the unused ones from the host
-  with `docker volume rm $(docker volume ls -q --filter dangling=true --filter name=dind-var-lib-)`.
+  with `docker volume ls -q --filter dangling=true --filter name=dind-var-lib- | xargs -r docker volume rm`.
 - `make infra-*` refuses to run when `GREPDOCS_DEV_CONTAINER` is set (by
   `.devcontainer/docker-compose.yml`): in the Docker variant it would start a second, empty
   Postgres/Redis/pgAdmin on the container's `localhost`, while the app uses the compose services.
