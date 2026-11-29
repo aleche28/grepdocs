@@ -11,9 +11,15 @@ tasks are issues in that milestone (tracked on the "GrepDocs Roadmap" project). 
 to no phase has no milestone.
 
 Order: the API and the sync engine come first, then a thin read-only UI (Phase 4) so the product
-is usable as early as possible. Every phase after that ships its API and its UI together. The
-read-only UI does not wait for tracked-file selection because sync already copies every Markdown
-file of the tracked branch; file selection narrows that set later.
+is usable as early as possible, then a self-hosted release (Phase 5) so others can run it. Every
+phase after that ships its API and its UI together. The read-only UI does not wait for
+tracked-file selection because sync already copies every Markdown file of the tracked branch; file
+selection narrows that set later.
+
+Distribution: GrepDocs is MIT-licensed and ships first as a release that people run and configure
+themselves. A hosted cloud instance comes later (see "Explicitly deferred"). It runs the same
+image as self-hosters do, and anything that differs between the two is a configuration setting,
+never a separate build.
 
 ## Baseline (today)
 
@@ -162,10 +168,10 @@ Goal: the first usable product. A user signs in, links GitHub, tracks repositori
 browses and reads their documentation in a browser. This is the first point a real browser origin
 exists.
 
-Status: **document API + re-link flag + UI project setup + logout fix + UI sign-in + app shell +
-linked accounts page + track page + repositories page + document tree + document viewer done** — `GET /documents`, `GET /documents/{id}` and `/raw` are implemented, `GET /accounts` flags
-accounts that need re-linking (`needs_relink`), and `POST /auth/logout` ends the session. `src/ui` is a Vite + React + TypeScript app with routing (placeholder pages), an API client
-that reads the error envelope, a shared TanStack Query client, and its own CI job; locally it runs
+Status: **done** — `GET /documents`, `GET /documents/{id}` and `/raw` are implemented,
+`GET /accounts` flags accounts that need re-linking (`needs_relink`), and `POST /auth/logout` ends
+the session. `src/ui` is a Vite + React + TypeScript app with routing (placeholder pages), an API
+client that reads the error envelope, a shared TanStack Query client, and its own CI job; locally it runs
 beside the API through the Vite dev-server proxy. Signing in with Google returns the user to the
 page they wanted (`?redirect=` on `/auth/google/login`), an auth guard protects every signed-in
 page, and logout clears the client cache. Every signed-in page sits in an app shell (navigation,
@@ -181,8 +187,9 @@ repository's page shows its documents as a tree beside the selected one, says wh
 from the sync status, and refetches them when a sync succeeds. The selected document shows
 beside the tree, rendered as GitHub Flavored Markdown (sanitized, in the browser) or as its source,
 with its branch, synced commit and a link to the file on GitHub; relative links between synced
-documents stay in the app. Still open in this phase: CORS + rate limiting (#64), and sending
-Google sign-in failures back to the UI (#119; the GitHub linking half is done).
+documents stay in the app. CORS + rate limiting (#64) and sending Google sign-in failures back to
+the UI (#119; the GitHub linking half is done) moved to Phase 5: they gate other people using
+GrepDocs, not reading documentation.
 
 - **Document API (read only)**: `GET /documents` (metadata, filter by `repo_id`) and
   `GET /documents/{id}` + `/raw`, with the repository and branch the document comes from. No
@@ -201,8 +208,8 @@ Google sign-in failures back to the UI (#119; the GitHub linking half is done).
   `/settings/accounts` with link, re-link (also offered on `needs_relink`), unlink behind a
   confirmation that names the repositories it affects, the install link, and a banner for each
   linking outcome; plus the UI test setup (Vitest, Testing Library, MSW).
-- **CORS + rate limiting (#64)**: currently skipped because there's no real frontend to
-  protect against; mandatory before the UI is used.
+- **CORS + rate limiting (#64)**: moved to Phase 5, since it is mandatory before anyone else uses
+  the UI.
 - **Logout that ends the session**: `POST /auth/logout` deletes the session from Redis and sends
   only the clearing cookie; a request-scoped `Destroyed` flag stops `Handle` from saving the
   session again or re-sending its cookie. **Done.**
@@ -224,10 +231,44 @@ Google sign-in failures back to the UI (#119; the GitHub linking half is done).
 - A documented way to run the API and the UI together locally (dev-server proxy, so the session
   cookie stays same-origin). **Done** — `make run` + `make ui-dev`, README "Run the API and the UI
   together".
-- Not in this phase: deployment, a server-side `GET /documents/{id}/rendered`, filters and
-  pagination on `GET /accounts/{provider}/repositories`.
+- Not in this phase: deployment (Phase 5), a server-side `GET /documents/{id}/rendered`, filters
+  and pagination on `GET /accounts/{provider}/repositories`.
 
-## Phase 5 — Tracked file selection
+## Phase 5 — Self-hosted release
+
+Goal: the first release, `v0.1.0`, that someone other than the developer can run and configure on
+their own server: a versioned container image, a `docker-compose.yml` with Postgres and Redis, a
+configuration reference, and upgrade notes. Each operator registers their own Google OAuth client
+and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
+
+- **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
+  to the UI (#119). Behind a reverse proxy every request comes from the proxy, so the per-IP limit
+  of #64 depends on the trusted-proxy setting below.
+- **One image**: a multi-stage distroless Dockerfile (#122) whose API binary serves the UI build
+  (#123), so an operator runs one origin on one port and the session cookie stays same-origin. A
+  readiness endpoint checking Postgres and Redis (#124) for compose health checks and Kubernetes
+  probes.
+- **Migrations at startup** (#166): embed the migrations in the binary and apply them when it
+  starts (or through a `migrate` subcommand), instead of `make migrate-up` with the golang-migrate
+  CLI. Upgrading between versions depends on it; migrations stay forward-only and never edited.
+- **Restrict who can sign in** (#165): allowed email domains and/or addresses. Without it,
+  anyone with a Google account who can reach an instance can sign in and use the operator's GitHub
+  App. Empty means open sign-up, which is what the cloud instance will use.
+- **Trusted reverse proxy** (#167): a setting naming the proxies whose `X-Forwarded-For` the
+  API trusts for the client IP. Nothing reads it today.
+- **Configuration (#91)**: every setting read in `main.go`, validated at startup with a clear
+  error, and documented in one reference. The env vars are the operator's interface.
+- **Release workflow** (#168): semver starting at `0.x`; a version tag builds, scans and
+  pushes the image to GHCR (#126), and a changelog is generated from the conventional commits.
+- **Self-hosting guide** (#169): `docker-compose.yml` for the app with Postgres and Redis, the
+  configuration reference, setting up the Google OAuth client and the GitHub App for one's own
+  instance, generating and keeping `TOKEN_ENCRYPTION_KEY`, running behind a reverse proxy, and
+  upgrade notes per release.
+- Optional, the release does not wait for it: structured JSON logs with `slog` (#125).
+- Not in this phase: the hosted cloud instance, sign-in providers other than Google, a Helm chart,
+  shared accounts across users (see "Explicitly deferred").
+
+## Phase 6 — Tracked file selection
 
 - `GET`/`PUT /repositories/{id}/tracking` (include/exclude patterns). The default stays "every
   Markdown file".
@@ -236,7 +277,7 @@ Google sign-in failures back to the UI (#119; the GitHub linking half is done).
 - `GET /repositories/{id}/tree` file browsing, applying the tracking rules.
 - UI: choose tracked files from the file tree.
 
-## Phase 6 — Editing & commit-back
+## Phase 7 — Editing & commit-back
 
 - `PUT /documents/{id}` writes a draft (never pushed); `DELETE /documents/{id}/draft` reverts;
   `GET /documents/{id}/diff` compares the draft with upstream.
@@ -247,15 +288,15 @@ Google sign-in failures back to the UI (#119; the GitHub linking half is done).
 - `GET /repositories/{id}/commits` history.
 - UI: Markdown editor with live preview; review changes and commit, explaining a `409`.
 
-## Phase 7 — Search
+## Phase 8 — Search
 
 - `GET /api/search` full-text search across tracked documents, with `repo`/`provider` filters
-  (`group` once Phase 9 lands) and snippet highlighting.
+  (`group` once Phase 10 lands) and snippet highlighting.
 - Start with Postgres full-text search (`tsvector`) kept up to date by sync; revisit only if
   scale/relevance needs outgrow it.
 - UI: search box and results page.
 
-## Phase 8 — Agent access
+## Phase 9 — Agent access
 
 Goal: let an LLM agent (Claude, Codex, a custom documentation agent) answer from the user's
 tracked documentation through GrepDocs, so it needs no clone and no access to the repositories
@@ -272,11 +313,11 @@ agent sees. Shape to be decided in a PRD when the phase starts.
   section of it) (#160), search, and grep (#161). Results carry provenance (repository, path,
   synced commit, link) so the agent can cite sources and tell when a document may be stale.
 - Document content is untrusted (prompt injection): tools stay read-only in this phase. Agent
-  tools that write drafts (never commits) are a later follow-up on top of Phase 6.
-- Depends on rate limiting (#64) being in place; hosted use depends on deployment (see
-  "Explicitly deferred"), but local agents can connect to a local API.
+  tools that write drafts (never commits) are a later follow-up on top of Phase 7.
+- Depends on rate limiting (#64, Phase 5). Agents can connect to a local API or to a self-hosted
+  instance; the hosted cloud instance is in "Explicitly deferred".
 
-## Phase 9 — Groups
+## Phase 10 — Groups
 
 - `GET/POST/PATCH/DELETE /groups`, repo assignment endpoints.
 - Wire `group` filters into `/documents`, `/repositories`, `/search`.
@@ -288,8 +329,6 @@ agent sees. Shape to be decided in a PRD when the phase starts.
 Small items that don't need their own phase — pick up opportunistically whenever touching the
 adjacent code, rather than batching into a dedicated cleanup pass:
 
-- **Config consolidation (#91)** — `main.go` builds `AppConfig` but routers also read
-  `os.Getenv` directly; consolidate next time a router constructor changes.
 - **Session write amplification (#92)** — `Handle` persists every request including
   anonymous ones; only persist on mutation. The logout fix already skips saving a destroyed
   session; a "changed" flag next to it would cover the rest.
@@ -306,7 +345,7 @@ adjacent code, rather than batching into a dedicated cleanup pass:
   keeping the invariants in `docs/sync-engine.md`.
 - **Spec-first API (#107)** — a hand-written `openapi.yaml` served with Swagger UI at
   `/api/docs` outside production comes first; then generate the chi server from it with
-  oapi-codegen so handlers can't drift from the spec. Best done before Phase 5 and 6 add most of
+  oapi-codegen so handlers can't drift from the spec. Best done before Phase 6 and 7 add most of
   the new endpoints, so they are written against the generated interfaces from the start.
 
 ## Explicitly deferred
@@ -321,12 +360,15 @@ These live in the "Later" milestone.
   what remains is a server-side sync (webhooks or a schedule).
 - **Several sign-in identities per user** (e.g. email + GitHub merged into one account) — an
   external proposal, not yet planned.
-- **Container-native deployment** — a distroless production image (#122) that serves the UI build
-  from the API binary (#123), a readiness endpoint next to `/api/ping` (#124), structured JSON logs
-  with `slog` (#125), and CI that builds, scans and pushes the image to GHCR (#126). #124 and #125
-  stand alone; #126 needs #122. Local development already runs in the dev container
-  (`.devcontainer/`); no phase includes deployment yet (Phase 4 leaves it out).
+- **Hosted cloud instance** — GrepDocs run by its maintainer for people who don't want to host it,
+  like Grafana Cloud or Langfuse Cloud next to their self-hosted editions. It runs the Phase 5
+  image; anything cloud-only (open sign-up, later quotas or billing) is a configuration setting,
+  not a fork. Per-user scoping, which already keeps every user's data private, is what makes one
+  instance safe to share between tenants.
+- **Sign-in providers other than Google** — generic OIDC, so self-hosters whose company is not on
+  Google Workspace can sign in through their own identity provider.
 - **Multi-user / shared accounts** — out of scope. This roadmap's multi-account work is
   multiple accounts *per user*, not accounts shared across users; `docs/api.md` treats users as
   private with no collaboration model, and revisiting that is a bigger product decision than this
-  roadmap covers.
+  roadmap covers. A team running one self-hosted instance feels this first: every teammate tracks
+  and syncs the same repositories separately.

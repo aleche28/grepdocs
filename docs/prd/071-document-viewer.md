@@ -26,7 +26,7 @@ its screen.
 ## Non-goals
 
 - **Server-side rendering** (`GET /documents/{id}/rendered`): the roadmap keeps it out of this
-  phase. Rendering in the browser also gives Phase 6's editor its live preview for free.
+  phase. Rendering in the browser also gives Phase 7's editor its live preview for free.
 - **Syntax highlighting, Mermaid, math, and front matter**: code blocks show as plain monospace
   text, and YAML front matter shows as plain Markdown (a rule, then its last line as a heading),
   where GitHub shows a table. Candidates for follow-ups (see Follow-up issues).
@@ -34,7 +34,7 @@ its screen.
   files. Relative images point at GitHub (D5), with the limits listed under Risks.
 - **Keeping the mode across documents**: a link in the tree opens the rendered view (D3).
 - **Copy or download buttons** for the raw view.
-- **Drafts** (`has_draft`, draft content): Phase 6.
+- **Drafts** (`has_draft`, draft content): Phase 7.
 
 No API change, migration, or OpenAPI change.
 
@@ -219,7 +219,7 @@ Vitest + Testing Library + MSW, through `renderRoute`, endpoints from `apiUrl()`
 - **Images from private repositories** load from `github.com/{owner}/{repo}/raw/…`, which works
   only while the browser is signed in to GitHub with access to the repository. Otherwise the image
   shows its alt text. Check with a private repository, signed in and signed out. Serving images
-  through the API would need the sync to store non-Markdown files (Phase 5's file tree).
+  through the API would need the sync to store non-Markdown files (Phase 6's file tree).
 - **External images** load straight from their host, which then sees the user's IP address and
   that the document was opened (GitHub hides this behind its image proxy). Acceptable for
   documentation the user chose to track; an image proxy is a follow-up if it matters.

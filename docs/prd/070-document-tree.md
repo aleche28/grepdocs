@@ -26,9 +26,9 @@ the viewer (#71) has no way in other than typing a document ID into the URL.
   #71. This PRD leaves `DocumentPage` as the placeholder it is, and only gives it a slot.
 - **Starting a sync, changing the branch, untracking** from this page: they stay on the repositories
   page (#69), which this page links to (D6).
-- **Filtering or searching** the tree: search is Phase 7. No client-side filter box either.
+- **Filtering or searching** the tree: search is Phase 8. No client-side filter box either.
 - **Opening a default document** (such as the root `README.md`) when no document is selected (D4).
-- **Non-Markdown files and the full repository tree** (`GET /repositories/{id}/tree`): Phase 5.
+- **Non-Markdown files and the full repository tree** (`GET /repositories/{id}/tree`): Phase 6.
   The tree shows only what the sync stored, which is every `.md` file of the tracked branch.
 - **Pagination or virtualization** for very large repositories: `GET /documents` has no pagination
   yet (see Risks).
