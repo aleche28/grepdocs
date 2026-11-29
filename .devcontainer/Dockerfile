@@ -19,8 +19,11 @@ ENV GOPATH=/home/vscode/go
 ENV PATH=/usr/local/go/bin:${GOPATH}/bin:${PATH}
 
 # Created here, owned by the user, so the named volumes mounted on them start with that owner.
+# All of ~/.config is chowned: mkdir -p would otherwise leave it owned by root.
 RUN mkdir -p /home/vscode/go/pkg/mod /home/vscode/.cache/go-build /home/vscode/.claude \
-    && chown -R vscode:vscode /home/vscode/go /home/vscode/.cache /home/vscode/.claude
+        /home/vscode/.config/gh \
+    && chown -R vscode:vscode /home/vscode/go /home/vscode/.cache /home/vscode/.claude \
+        /home/vscode/.config
 
 # Claude Code's native installer (post-create.sh) puts the binary here
 ENV PATH=/home/vscode/.local/bin:${PATH}

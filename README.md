@@ -28,6 +28,11 @@ Claude Code is available both as `claude` in the container's terminal and as the
 Sign in once in either: they share their login and settings, which live in the `claude-config`
 volume, so rebuilding the container keeps them.
 
+The GitHub CLI (`gh`) is installed too: run `gh auth login` once, and the `gh-config` volume keeps
+the login across rebuilds. Its token is stored in plain text and readable by anything running in the
+container, Claude Code included, so prefer a fine-grained personal access token limited to the
+repositories you work on (`gh auth login --with-token`) over the default OAuth login.
+
 The container and `make infra-up` share one compose project (`grepdocs`), so they use the same
 containers and the same database. GitHub Codespaces works through VS Code desktop, which forwards to
 `localhost`; the browser-based editor uses `*.app.github.dev` URLs, which the OAuth apps do not allow.
