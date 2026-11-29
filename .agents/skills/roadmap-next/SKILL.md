@@ -15,7 +15,7 @@ Answer the recurring "what's next?" question with a ranked, repo-grounded recomm
    line yet — infer status from the bullets and code. The phase's GitHub milestone (named like
    the heading, e.g. "Phase 3 — Sync engine") lists its tasks as issues; `gh issue list --milestone "<name>"` shows what is open.
 2. Open `tech-debt` issues — `gh issue list --label tech-debt --state open`. The roadmap names
-   which phase depends on or exposes each one by `#NN` (e.g. Phase 8 owns #64 CORS/rate limiting).
+   which phase depends on or exposes each one by `#NN` (e.g. Phase 5 owns #64 CORS/rate limiting).
 3. `docs/api.md` — the target shape for any endpoint involved. Marked **Implemented** vs.
    **Proposed**; build to the proposed shape rather than inventing one.
 4. `docs/requirements.md` / `docs/user-stories.md` — product intent, when a task's *why* is unclear.
