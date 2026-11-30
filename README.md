@@ -32,6 +32,11 @@ The container and `make infra-up` share one compose project (`grepdocs`), so the
 containers and the same database. GitHub Codespaces works through VS Code desktop, which forwards to
 `localhost`; the browser-based editor uses `*.app.github.dev` URLs, which the OAuth apps do not allow.
 
+For building and testing Docker images, **Reopen in Container** also offers
+`GrepDocs (Docker-in-Docker)` (`.devcontainer/docker/`). It is privileged, so anything running in
+it, Claude Code included, is effectively root on your machine: use it only for that work, then
+switch back to the default `GrepDocs` config.
+
 To run the container on a remote Linux machine over SSH while editing locally, see
 `docs/howto/remote-dev-container.md`.
 
