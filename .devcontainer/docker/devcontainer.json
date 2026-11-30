@@ -15,7 +15,7 @@
 
   "features": {
     // nvm only: post-create.sh installs the Node version in src/ui/.nvmrc, the file CI reads
-    "ghcr.io/devcontainers/features/node:1": { "version": "none" },
+    "ghcr.io/devcontainers/features/node:2": { "version": "none" },
     "ghcr.io/devcontainers/features/github-cli:1": {},
     // Docker CE, not Moby: Moby has no packages for Debian trixie, the base image's release.
     // Docker and Compose are pinned here, bumped by hand; buildx cannot be: with "moby": false the
