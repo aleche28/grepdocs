@@ -1,5 +1,7 @@
 // Dev container for GrepDocs: Go, Node, and every tool the Makefile and CI use, plus Postgres,
 // Redis and pgAdmin from the root docker-compose.yml. See "Dev container" in README.md.
+// Unprivileged and without Docker on purpose; docker/devcontainer.json is the opt-in variant with
+// Docker-in-Docker, for image work only. Keep the two in sync.
 {
   "name": "GrepDocs",
   "dockerComposeFile": ["../docker-compose.yml", "docker-compose.yml"],

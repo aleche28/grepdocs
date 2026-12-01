@@ -59,7 +59,7 @@ updates:
       prefix: chore
       include: scope
 
-  # features in .devcontainer/devcontainer.json
+  # features in .devcontainer/devcontainer.json and .devcontainer/docker/devcontainer.json
   - package-ecosystem: devcontainers
     directory: /
     schedule:

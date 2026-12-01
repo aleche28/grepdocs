@@ -17,7 +17,7 @@ VACUUM         ?= go run github.com/daveshanley/vacuum@$(VACUUM_VERSION)
 # the command line, e.g. `make migrate-up DATABASE_URL=...`).
 DATABASE_URL ?= $(shell sed -n 's/^[[:space:]]*DATABASE_URL[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$$/\1/p' $(ENV_FILE))
 
-.PHONY: help infra-up infra-down env run build test test-race fmt fmt-check vet tidy tidy-check lint openapi-lint vuln ci sqlc-generate migrate-up migrate-down migrate-new \
+.PHONY: help infra-up infra-down not-in-dev-container env run build test test-race fmt fmt-check vet tidy tidy-check lint openapi-lint vuln ci sqlc-generate migrate-up migrate-down migrate-new \
 	ui-install ui-dev ui-build ui-test ui-typecheck ui-lint ui-fmt ui-fmt-check ui-audit ui-ci
 
 help:
@@ -53,11 +53,19 @@ help:
 	@echo "  ui-audit        npm audit of the UI's runtime dependencies"
 	@echo "  ui-ci           Every UI check CI runs (needs ui-install first)"
 
-infra-up:
+infra-up: not-in-dev-container
 	docker compose up -d
 
-infra-down:
+infra-down: not-in-dev-container
 	docker compose down
+
+# The dev container already runs next to the infra, and its Docker-in-Docker variant has a daemon of
+# its own: there `docker compose up` would start a second, empty Postgres/Redis/pgAdmin.
+not-in-dev-container:
+	@if [ -n "$$GREPDOCS_DEV_CONTAINER" ]; then \
+		echo "make infra-* runs on the host, not in the dev container (the container already uses the host's infra)." >&2; \
+		exit 1; \
+	fi
 
 env:
 	@test -f $(ENV_FILE) || (cp $(ENV_EXAMPLE) $(ENV_FILE) && echo "Created $(ENV_FILE) — fill in your secrets.")

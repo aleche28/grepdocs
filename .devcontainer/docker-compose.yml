@@ -26,6 +26,8 @@ services:
       REDIS_ADDR: redis:6379
       # also moves ~/.claude.json into the volume, which otherwise sits outside ~/.claude
       CLAUDE_CONFIG_DIR: /home/vscode/.claude
+      # makes `make infra-*` refuse to run here: the infra is managed from the host (see Makefile)
+      GREPDOCS_DEV_CONTAINER: "1"
     depends_on:
       postgres:
         condition: service_healthy
