@@ -9,15 +9,16 @@ import (
 	"strings"
 )
 
-const keySize = 32 // AES-256
+// KeySize is the length in bytes of the key NewAESGCMCipher takes (AES-256)
+const KeySize = 32
 
 type AESGCMCipher struct {
 	aead cipher.AEAD
 }
 
 func NewAESGCMCipher(key []byte) (*AESGCMCipher, error) {
-	if len(key) != keySize {
-		return nil, fmt.Errorf("invalid encryption key: want %d bytes, got %d", keySize, len(key))
+	if len(key) != KeySize {
+		return nil, fmt.Errorf("invalid encryption key: want %d bytes, got %d", KeySize, len(key))
 	}
 
 	blk, err := aes.NewCipher(key)

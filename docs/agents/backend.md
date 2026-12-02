@@ -8,6 +8,13 @@ encryption, or response envelopes.
 `main.go` wires everything; there is no DI container. The only service is `credentials.Service`
 (see `docs/agents/git-providers.md`), built once in `main.go` and injected into the routers that call providers.
 
+Configuration is read in one place: `main.go` loads `.env` when there is one, then calls
+`config.Load(os.Getenv)`, which validates every setting and reports all invalid ones at once,
+naming the variable but never its value. No other package reads the environment: a router that
+needs a setting (for example `FRONTEND_URL`) takes it as a constructor argument. A new setting goes
+in `config.Config`, `config/config_test.go`, `src/api/.env.example` and `docs/configuration.md` in
+the same change.
+
 ```
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
   └─ sm.Handle          session middleware — loads/creates session, writes cookie, saves on the way out
@@ -66,8 +73,8 @@ sqlc overrides map `timestamptz` to `time.Time` / `*time.Time` rather than `pgty
 
 Provider `access_token`/`refresh_token` are encrypted at rest with app-level AES-256-GCM; the DB
 only ever sees base64 ciphertext prefixed `v1:`. The `secrets.Cipher` interface is the seam — a
-KMS-envelope implementation can replace `AESGCMCipher` without touching call sites. `main.go`
-reads `TOKEN_ENCRYPTION_KEY` (base64, 32 bytes), validates it at startup, and **fatals** if it is
+KMS-envelope implementation can replace `AESGCMCipher` without touching call sites. `config.Load`
+reads `TOKEN_ENCRYPTION_KEY` (base64, 32 bytes), validates it at startup, and the API **fatals** if it is
 missing, malformed, or the wrong length.
 
 Rules:

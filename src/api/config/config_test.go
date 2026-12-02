@@ -1,0 +1,166 @@
+package config
+
+import (
+	"bytes"
+	"encoding/base64"
+	"maps"
+	"reflect"
+	"strings"
+	"testing"
+
+	"grepdocs/api/secrets"
+)
+
+var testKey = bytes.Repeat([]byte{7}, secrets.KeySize)
+
+// load runs Load on a complete, valid environment with overrides applied
+func load(overrides map[string]string) (*Config, error) {
+	env := map[string]string{
+		"DATABASE_URL":         "postgres://grepdocs:secret@localhost:5432/grepdocs",
+		"TOKEN_ENCRYPTION_KEY": base64.StdEncoding.EncodeToString(testKey),
+		"GOOGLE_CLIENT_ID":     "google-id",
+		"GOOGLE_CLIENT_SECRET": "google-secret",
+		"GOOGLE_REDIRECT_URL":  "http://localhost:3000/api/auth/google/callback",
+		"GITHUB_CLIENT_ID":     "github-id",
+		"GITHUB_CLIENT_SECRET": "github-secret",
+		"GITHUB_REDIRECT_URL":  "http://localhost:3000/api/accounts/github/callback",
+	}
+	maps.Copy(env, overrides)
+	return Load(func(name string) string { return env[name] })
+}
+
+// wantDefaults is the Config load returns with no overrides
+func wantDefaults() *Config {
+	return &Config{
+		DatabaseURL:        "postgres://grepdocs:secret@localhost:5432/grepdocs",
+		RedisAddr:          defaultRedisAddr,
+		FrontendURL:        defaultFrontendURL,
+		TokenEncryptionKey: testKey,
+		Google: OAuthClient{
+			ClientID:     "google-id",
+			ClientSecret: "google-secret",
+			RedirectURL:  "http://localhost:3000/api/auth/google/callback",
+		},
+		GitHub: GitHubApp{
+			OAuthClient: OAuthClient{
+				ClientID:     "github-id",
+				ClientSecret: "github-secret",
+				RedirectURL:  "http://localhost:3000/api/accounts/github/callback",
+			},
+		},
+	}
+}
+
+func TestLoad(t *testing.T) {
+	tests := []struct {
+		name string
+		set  map[string]string
+		want func(c *Config) // changes wantDefaults() into the expected Config
+	}{
+		{name: "defaults", want: func(*Config) {}},
+		{name: "production", set: map[string]string{"ENV": "production"}, want: func(c *Config) { c.Production = true }},
+		{name: "development", set: map[string]string{"ENV": "development"}, want: func(*Config) {}},
+		{name: "redis address", set: map[string]string{"REDIS_ADDR": "redis:6379"}, want: func(c *Config) { c.RedisAddr = "redis:6379" }},
+		{name: "app slug trimmed", set: map[string]string{"GITHUB_APP_SLUG": " grepdocs-dev "}, want: func(c *Config) { c.GitHub.AppSlug = "grepdocs-dev" }},
+		{name: "frontend URL", set: map[string]string{"FRONTEND_URL": "https://app.example.com"}, want: func(c *Config) { c.FrontendURL = "https://app.example.com" }},
+		{name: "frontend URL trailing slash trimmed", set: map[string]string{"FRONTEND_URL": "https://app.example.com/"}, want: func(c *Config) { c.FrontendURL = "https://app.example.com" }},
+		{name: "frontend URL with a port", set: map[string]string{"FRONTEND_URL": "http://localhost:3000"}, want: func(c *Config) { c.FrontendURL = "http://localhost:3000" }},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := load(tc.set)
+			if err != nil {
+				t.Fatalf("Load() error = %v", err)
+			}
+			want := wantDefaults()
+			tc.want(want)
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("Load() = %+v, want %+v", got, want)
+			}
+		})
+	}
+}
+
+func TestLoadInvalid(t *testing.T) {
+	shortKey := base64.StdEncoding.EncodeToString([]byte("too-short-key"))
+
+	tests := []struct {
+		name, variable, value string
+		want                  string // what the error must say
+	}{
+		{"missing database URL", "DATABASE_URL", "", "DATABASE_URL is required"},
+		{"blank database URL", "DATABASE_URL", "  ", "DATABASE_URL is required"},
+		{"missing key", "TOKEN_ENCRYPTION_KEY", "", "TOKEN_ENCRYPTION_KEY is required"},
+		{"key not base64", "TOKEN_ENCRYPTION_KEY", "not*base64", "TOKEN_ENCRYPTION_KEY must be base64"},
+		{"key too short", "TOKEN_ENCRYPTION_KEY", shortKey, "TOKEN_ENCRYPTION_KEY must decode to 32 bytes, got 13"},
+		{"missing Google client ID", "GOOGLE_CLIENT_ID", "", "GOOGLE_CLIENT_ID is required"},
+		{"missing Google client secret", "GOOGLE_CLIENT_SECRET", "", "GOOGLE_CLIENT_SECRET is required"},
+		{"missing Google redirect URL", "GOOGLE_REDIRECT_URL", "", "GOOGLE_REDIRECT_URL is required"},
+		{"relative Google redirect URL", "GOOGLE_REDIRECT_URL", "/api/auth/google/callback", "GOOGLE_REDIRECT_URL must be an absolute"},
+		{"missing GitHub client ID", "GITHUB_CLIENT_ID", "", "GITHUB_CLIENT_ID is required"},
+		{"missing GitHub client secret", "GITHUB_CLIENT_SECRET", "", "GITHUB_CLIENT_SECRET is required"},
+		{"non-http GitHub redirect URL", "GITHUB_REDIRECT_URL", "ftp://localhost/cb", "GITHUB_REDIRECT_URL must be an absolute"},
+		{"unknown ENV", "ENV", "prod", "ENV must be"},
+		{"redis address without port", "REDIS_ADDR", "redis", "REDIS_ADDR must be host:port"},
+		{"redis address without host", "REDIS_ADDR", ":6379", "REDIS_ADDR must be host:port"},
+		{"frontend URL of only slashes", "FRONTEND_URL", "/", "FRONTEND_URL must be an absolute"},
+		{"frontend URL without scheme", "FRONTEND_URL", "app.example.com", "FRONTEND_URL must be an absolute"},
+		{"frontend URL with a path", "FRONTEND_URL", "https://example.com/docs", "FRONTEND_URL must be an origin"},
+		{"frontend URL with a query", "FRONTEND_URL", "https://example.com?x=1", "FRONTEND_URL must be an origin"},
+		{"frontend URL with credentials", "FRONTEND_URL", "https://u:p@example.com", "FRONTEND_URL must be an origin"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := load(map[string]string{tc.variable: tc.value})
+			if err == nil {
+				t.Fatal("Load() error = nil, want an error")
+			}
+			if !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("Load() error = %q, want it to contain %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// TestLoadReportsEveryError checks that one run names every invalid setting,
+// so an operator fixes them in one pass.
+func TestLoadReportsEveryError(t *testing.T) {
+	_, err := Load(func(string) string { return "" })
+	if err == nil {
+		t.Fatal("Load() error = nil, want an error")
+	}
+	for _, name := range []string{
+		"DATABASE_URL", "TOKEN_ENCRYPTION_KEY",
+		"GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "GOOGLE_REDIRECT_URL",
+		"GITHUB_CLIENT_ID", "GITHUB_CLIENT_SECRET", "GITHUB_REDIRECT_URL",
+	} {
+		if !strings.Contains(err.Error(), name) {
+			t.Errorf("error does not name %s: %q", name, err)
+		}
+	}
+	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV"} {
+		if strings.Contains(err.Error(), optional) {
+			t.Errorf("error names optional %s: %q", optional, err)
+		}
+	}
+}
+
+// TestLoadNeverPrintsValues checks that errors name the setting, not its value.
+func TestLoadNeverPrintsValues(t *testing.T) {
+	const secret = "s3cr3t-value"
+	_, err := load(map[string]string{
+		"TOKEN_ENCRYPTION_KEY": secret + "*",
+		"GOOGLE_REDIRECT_URL":  "%zz" + secret,
+		"FRONTEND_URL":         "https://" + secret + ".example.com/path",
+		"REDIS_ADDR":           secret,
+		"ENV":                  secret,
+	})
+	if err == nil {
+		t.Fatal("Load() error = nil, want an error")
+	}
+	if strings.Contains(err.Error(), secret) {
+		t.Errorf("error contains a value: %q", err)
+	}
+}

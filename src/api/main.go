@@ -2,8 +2,9 @@ package main
 
 import (
 	"context"
-	"encoding/base64"
 	"errors"
+	"fmt"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
+	"grepdocs/api/config"
 	"grepdocs/api/credentials"
 	"grepdocs/api/providers"
 	"grepdocs/api/reposync"
@@ -27,26 +29,16 @@ import (
 	"grepdocs/api/syncqueue"
 )
 
-type Config struct {
-	GoogleLoginConfig oauth2.Config
-}
-
-var AppConfig Config
-
 func main() {
-	err := godotenv.Load()
+	cfg, err := loadConfig()
 	if err != nil {
-		log.Fatal("Error loading .env file")
+		log.Fatal(err)
 	}
 
-	clientId := os.Getenv("GOOGLE_CLIENT_ID")
-	clientSecret := os.Getenv("GOOGLE_CLIENT_SECRET")
-	redirectUrl := os.Getenv("GOOGLE_REDIRECT_URL")
-
-	AppConfig.GoogleLoginConfig = oauth2.Config{
-		ClientID:     clientId,
-		ClientSecret: clientSecret,
-		RedirectURL:  redirectUrl,
+	googleLoginConfig := &oauth2.Config{
+		ClientID:     cfg.Google.ClientID,
+		ClientSecret: cfg.Google.ClientSecret,
+		RedirectURL:  cfg.Google.RedirectURL,
 		Scopes: []string{
 			"https://www.googleapis.com/auth/userinfo.email",
 			"https://www.googleapis.com/auth/userinfo.profile",
@@ -55,41 +47,24 @@ func main() {
 		Endpoint: google.Endpoint,
 	}
 
-	encKey, err := base64.StdEncoding.DecodeString(os.Getenv("TOKEN_ENCRYPTION_KEY"))
-	if err != nil {
-		log.Fatalf("TOKEN_ENCRYPTION_KEY must be base64-encoded: %v", err)
-	}
-
-	tokenCipher, err := secrets.NewAESGCMCipher(encKey)
+	tokenCipher, err := secrets.NewAESGCMCipher(cfg.TokenEncryptionKey)
 	if err != nil {
 		log.Fatal(err)
 	}
 
-	dbURL := os.Getenv("DATABASE_URL")
-	if dbURL == "" {
-		log.Fatal("DATABASE_URL is not set")
-	}
-
-	pool, err := pgxpool.New(context.Background(), dbURL)
+	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("Unable to create database pool: %v", err)
 	}
 	defer pool.Close()
 
-	redisAddr := os.Getenv("REDIS_ADDR")
-	if redisAddr == "" {
-		redisAddr = "localhost:6379" // Default for development
-	}
-
 	// TODO: maybe in the future migrate to "github.com/alexedwards/scs/v2" to manage session
 	rss := session.NewRedisSessionStore(
-		redisAddr,
+		cfg.RedisAddr,
 		"",
 		1*time.Hour,
 		12*time.Hour,
 	)
-
-	isProduction := os.Getenv("ENV") == "production"
 
 	// Credits: https://themsaid.com/building-secure-session-manager-in-go
 	sm := session.NewSessionManager(
@@ -98,14 +73,14 @@ func main() {
 		1*time.Hour,
 		12*time.Hour,
 		"session",
-		isProduction, // Secure cookie only in production, where the API is served over HTTPS
+		cfg.Production, // Secure cookie only in production, where the API is served over HTTPS
 	)
 
 	registry := providers.NewRegistry(providers.NewGitHub(providers.GitHubOptions{
-		ClientID:     os.Getenv("GITHUB_CLIENT_ID"),
-		ClientSecret: os.Getenv("GITHUB_CLIENT_SECRET"),
-		RedirectURL:  os.Getenv("GITHUB_REDIRECT_URL"),
-		AppSlug:      os.Getenv("GITHUB_APP_SLUG"),
+		ClientID:     cfg.GitHub.ClientID,
+		ClientSecret: cfg.GitHub.ClientSecret,
+		RedirectURL:  cfg.GitHub.RedirectURL,
+		AppSlug:      cfg.GitHub.AppSlug,
 	}))
 
 	credSvc := credentials.New(pool, tokenCipher, registry)
@@ -129,7 +104,6 @@ func main() {
 		go func() {
 			for _, id := range ids {
 				if err := syncPool.EnqueueWait(ctx, id); err != nil {
-					//nolint:gosec // G706: id is an int64 from the database
 					log.Printf("re-enqueue repo %d: %v", id, err)
 					return // ctx cancelled: the rest stay queued, the next startup resets them
 				}
@@ -147,15 +121,15 @@ func main() {
 			_, _ = w.Write([]byte("pong")) // a failed write means the client is gone
 		})
 
-		r.Mount("/auth", routers.AuthRoutes(&AppConfig.GoogleLoginConfig, pool, sm))
+		r.Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, pool, sm))
 		r.Mount("/users", routers.UserRoutes(pool, sm))
 		r.Mount("/providers", routers.ProvidersRoutes(sm, registry))
-		r.Mount("/accounts", routers.ExternalAccountsRoutes(pool, sm, registry, tokenCipher, credSvc))
+		r.Mount("/accounts", routers.ExternalAccountsRoutes(pool, sm, registry, tokenCipher, credSvc, cfg.FrontendURL))
 		r.Mount("/repositories", routers.RepositoriesRoutes(pool, sm, registry, credSvc, syncPool))
 		r.Mount("/documents", routers.DocumentsRoutes(pool, sm))
 
 		// Swagger UI for local testing; it calls the API with the browser's session cookie
-		if !isProduction {
+		if !cfg.Production {
 			r.Mount("/docs", routers.DocsRoutes())
 		}
 	})
@@ -186,4 +160,21 @@ func main() {
 	}
 
 	syncPool.Shutdown()
+}
+
+// loadConfig reads .env when there is one, then the configuration from the
+// environment. A missing .env is fine: a container or a service manager sets
+// the variables directly, and godotenv never overrides a variable already set.
+func loadConfig() (*config.Config, error) {
+	var pathErr *fs.PathError
+	switch err := godotenv.Load(); {
+	case err == nil, errors.Is(err, fs.ErrNotExist):
+		// loaded, or no .env: the variables are set in the environment
+	case errors.As(err, &pathErr):
+		return nil, fmt.Errorf("read .env: %w", err)
+	default:
+		// godotenv's syntax errors quote the file's contents, secrets included
+		return nil, errors.New("read .env: invalid syntax (check quoting and variable names)")
+	}
+	return config.Load(os.Getenv)
 }

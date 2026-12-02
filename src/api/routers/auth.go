@@ -23,14 +23,17 @@ import (
 
 type AuthHandler struct {
 	oauthConfig *oauth2.Config
+	frontendURL string
 	dbPool      *pgxpool.Pool
 	sessionMgr  *session.SessionManager
 }
 
-// AuthRoutes initializes the authentication routes
-func AuthRoutes(config *oauth2.Config, pool *pgxpool.Pool, sm *session.SessionManager) chi.Router {
+// AuthRoutes initializes the authentication routes. frontendURL is the UI
+// origin the callback redirects to, without a trailing slash.
+func AuthRoutes(config *oauth2.Config, frontendURL string, pool *pgxpool.Pool, sm *session.SessionManager) chi.Router {
 	h := &AuthHandler{
 		oauthConfig: config,
+		frontendURL: frontendURL,
 		dbPool:      pool,
 		sessionMgr:  sm,
 	}
@@ -135,7 +138,7 @@ func (h *AuthHandler) googleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	//nolint:gosec // G710: the origin is FRONTEND_URL and redirectPath passed isValidRedirectPath
-	http.Redirect(w, r, frontendURL()+redirectPath, http.StatusTemporaryRedirect)
+	http.Redirect(w, r, h.frontendURL+redirectPath, http.StatusTemporaryRedirect)
 }
 
 // logout handles user logout
