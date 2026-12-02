@@ -70,6 +70,9 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
 - `main.go` wires everything; there is no DI container. Handlers are receiver methods on a struct
   holding `*pgxpool.Pool` and `*session.SessionManager`; they open a `dal.New(h.dbPool)` query set
   per request and always pass `r.Context()` to DB and outbound calls.
+- Only `config.Load` reads the environment; `main.go` passes each setting to what needs it. A new
+  setting is added to `config`, its tests, `src/api/.env.example` and `docs/configuration.md`
+  together.
 - Sessions are hand-rolled on purpose: do not swap in `scs` or another library unilaterally.
   Handlers read the user ID with `middleware.CurrentUserID(r)`, never from the session.
 - `src/api/dal` is generated, never hand-edited. Schema change: a new migration in
@@ -138,6 +141,8 @@ under `.agents/skills`, never inside `.claude/skills`.
   it against the handlers yet (#107 will generate the server from it with oapi-codegen), so update
   it in the same change as any route, status code, or request/response field. Keep every
   `operationId` equal to its handler's name.
+- `docs/configuration.md` — every environment variable the API reads: required or not, default,
+  and validation. Keep it in step with `src/api/config`.
 - `docs/api.md` — the API contract. It is a **design proposal**: much of it (repositories,
   documents, search, groups, pagination) is not implemented. Treat it as the target shape for new
   endpoints, and check it before inventing a route or response body.

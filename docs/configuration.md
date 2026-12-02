@@ -1,0 +1,34 @@
+# Configuration reference
+
+The API is configured only through environment variables. Locally, `make env` copies
+`src/api/.env.example` to `src/api/.env`, which the API loads when it starts; elsewhere, set the
+variables in the environment (a container, a compose file, a service manager) and leave out the
+file. A variable already set in the environment wins over the same one in `.env`.
+
+The API checks every setting before it connects to anything. If any is missing or invalid, it stops
+and lists all of them at once, naming each variable and the problem, never its value.
+
+## Settings
+
+| Variable               | Required | Default                 | Description                                                                                                       |
+| ---------------------- | -------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`         | yes      |                         | Postgres connection string. Use the `postgres://` URL form: `make migrate-up` (golang-migrate) needs it.          |
+| `TOKEN_ENCRYPTION_KEY` | yes      |                         | Base64 of 32 random bytes, the AES-256 key that encrypts provider tokens at rest. See [below](#token-encryption-key). |
+| `GOOGLE_CLIENT_ID`     | yes      |                         | Google OAuth client ID, for sign-in ([setup](howto/setup-google-auth.md)).                                        |
+| `GOOGLE_CLIENT_SECRET` | yes      |                         | Google OAuth client secret.                                                                                       |
+| `GOOGLE_REDIRECT_URL`  | yes      |                         | Absolute `http(s)` URL of `/api/auth/google/callback`, as registered with Google.                                |
+| `GITHUB_CLIENT_ID`     | yes      |                         | Client ID of the GitHub App accounts are linked through ([setup](howto/setup-github-app.md)).                     |
+| `GITHUB_CLIENT_SECRET` | yes      |                         | Client secret of the GitHub App.                                                                                  |
+| `GITHUB_REDIRECT_URL`  | yes      |                         | Absolute `http(s)` URL of `/api/accounts/github/callback`, as registered with the GitHub App.                    |
+| `GITHUB_APP_SLUG`      | no       | none                    | The app's slug (`https://github.com/apps/<slug>`), for its install link. Unset, the link is omitted.             |
+| `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. |
+| `REDIS_ADDR`           | no       | `localhost:6379`        | Redis `host:port` for the session store.                                                                          |
+| `ENV`                  | no       | empty                   | `production`, `development` or empty. `production` marks session cookies `Secure` (HTTPS only) and turns off the Swagger UI at `/api/docs`. Any other value is an error. |
+
+Leading and trailing spaces are removed from every value.
+
+## Token encryption key
+
+Generate it once with `openssl rand -base64 32` and keep it with your other secrets. It must stay the
+same for the life of the database: with a different key, every stored provider token becomes
+unreadable and every linked account has to be re-linked. Never commit it.

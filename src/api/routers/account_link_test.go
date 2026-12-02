@@ -223,9 +223,10 @@ func TestLinkCallbackBeforeStore(t *testing.T) {
 // TestProviderLoginInvalidAccountID covers the login redirects decided before
 // the database and the session are touched.
 func TestProviderLoginInvalidAccountID(t *testing.T) {
-	t.Setenv("FRONTEND_URL", "http://ui.test")
-
-	h := &ExternalAccountsHandler{providerRegistry: providers.NewRegistry(&fakeLinkProvider{})}
+	h := &ExternalAccountsHandler{
+		providerRegistry: providers.NewRegistry(&fakeLinkProvider{}),
+		frontendURL:      "http://ui.test",
+	}
 	r := chi.NewRouter()
 	r.Get("/{provider}/login", h.providerLogin)
 

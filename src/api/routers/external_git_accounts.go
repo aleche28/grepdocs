@@ -28,15 +28,19 @@ type ExternalAccountsHandler struct {
 	providerRegistry *providers.Registry
 	cipher           secrets.Cipher
 	creds            *credentials.Service
+	frontendURL      string
 }
 
-// ExternalAccountsRoutes initializes the external git accounts routes
+// ExternalAccountsRoutes initializes the external git accounts routes.
+// frontendURL is the UI origin the linking flow ends on, without a trailing
+// slash.
 func ExternalAccountsRoutes(
 	pool *pgxpool.Pool,
 	sm *session.SessionManager,
 	pr *providers.Registry,
 	cipher secrets.Cipher,
 	creds *credentials.Service,
+	frontendURL string,
 ) chi.Router {
 	h := &ExternalAccountsHandler{
 		dbPool:           pool,
@@ -44,6 +48,7 @@ func ExternalAccountsRoutes(
 		providerRegistry: pr,
 		cipher:           cipher,
 		creds:            creds,
+		frontendURL:      frontendURL,
 	}
 
 	r := chi.NewRouter()
@@ -121,19 +126,19 @@ func (h *ExternalAccountsHandler) providerLogin(w http.ResponseWriter, r *http.R
 		// unknown one, since a 400 would strand the user on JSON
 		id, err := parsePositiveID(r.URL.Query().Get("account_id"))
 		if err != nil {
-			redirectLinkOutcome(w, r, linkFailure(linkErrAccountNotFound))
+			h.redirectLinkOutcome(w, r, linkFailure(linkErrAccountNotFound))
 			return
 		}
 
 		target, err := h.creds.ResolveAccount(r.Context(), userID, provider.Name(), id)
 		switch {
 		case errors.Is(err, credentials.ErrAccountNotFound):
-			redirectLinkOutcome(w, r, linkFailure(linkErrAccountNotFound))
+			h.redirectLinkOutcome(w, r, linkFailure(linkErrAccountNotFound))
 			return
 		case err != nil:
 			//nolint:gosec // G706: id is a parsed int64, err comes from the database
 			log.Printf("accounts: resolving re-link target %d: %v", id, err)
-			redirectLinkOutcome(w, r, linkFailure(linkErrServerError))
+			h.redirectLinkOutcome(w, r, linkFailure(linkErrServerError))
 			return
 		}
 		relinkID = target.ID
@@ -146,7 +151,7 @@ func (h *ExternalAccountsHandler) providerLogin(w http.ResponseWriter, r *http.R
 	state, err := generateStateToken()
 	if err != nil {
 		log.Printf("accounts: generating oauth state: %v", err)
-		redirectLinkOutcome(w, r, linkFailure(linkErrServerError))
+		h.redirectLinkOutcome(w, r, linkFailure(linkErrServerError))
 		return
 	}
 
@@ -180,7 +185,7 @@ func (h *ExternalAccountsHandler) providerCallback(w http.ResponseWriter, r *htt
 
 	userID, _ := middleware.CurrentUserID(r)
 
-	redirectLinkOutcome(w, r, h.linkCallback(r.Context(), provider, userID, r.URL.Query(), sessState, relinkID))
+	h.redirectLinkOutcome(w, r, h.linkCallback(r.Context(), provider, userID, r.URL.Query(), sessState, relinkID))
 }
 
 // linkCallback runs the callback once the session values are read: it checks
@@ -343,8 +348,8 @@ func (h *ExternalAccountsHandler) storeAccount(
 }
 
 // redirectLinkOutcome ends a linking flow on the UI's accounts page
-func redirectLinkOutcome(w http.ResponseWriter, r *http.Request, o linkOutcome) {
-	http.Redirect(w, r, linkRedirectURL(frontendURL(), o), http.StatusTemporaryRedirect)
+func (h *ExternalAccountsHandler) redirectLinkOutcome(w http.ResponseWriter, r *http.Request, o linkOutcome) {
+	http.Redirect(w, r, linkRedirectURL(h.frontendURL, o), http.StatusTemporaryRedirect)
 }
 
 // deleteExternalAccount removes an external git account
