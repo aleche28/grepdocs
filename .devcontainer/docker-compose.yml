@@ -16,6 +16,8 @@ services:
       - go-build:/home/vscode/.cache/go-build
       # Claude Code's login, settings and history, kept across rebuilds (see CLAUDE_CONFIG_DIR)
       - claude-config:/home/vscode/.claude
+      # GitHub CLI's login (hosts.yml, token in plain text: no keyring here) and settings
+      - gh-config:/home/vscode/.config/gh
     # Inside the compose network the services are reached by name, not localhost. godotenv does not
     # override variables that are already set, so these win over src/api/.env (and the Makefile's
     # DATABASE_URL ?= defers to them too).
@@ -37,3 +39,4 @@ volumes:
   go-mod:
   go-build:
   claude-config:
+  gh-config:

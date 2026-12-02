@@ -34,6 +34,11 @@ Dev container rules worth preserving:
   directory, so its login survives a rebuild too. Keep the native installer rather than the
   `claude-code` dev container feature: the feature needs npm at build time, when the image has
   only nvm, and would install a second, outdated Node (details in `post-create.sh`).
+- `gh`'s login lives in the `gh-config` volume (`~/.config/gh`), so it survives a rebuild; the
+  Dockerfile creates that directory and chowns all of `~/.config` to `vscode` for the same reason as
+  above. With no keyring in the container, the token sits in plain text in `hosts.yml`, readable by
+  agents, and now outlives the container until `gh auth logout` or the volume is removed: the docs
+  recommend a fine-grained token scoped to the repositories, not the broad OAuth login.
 - The default container has no Docker CLI or socket and is not privileged, on purpose: agents run
   in it with auto-approved tool calls, and either would give them root on the host. Never mount the
   host's `/var/run/docker.sock` or add `docker-outside-of-docker`.
