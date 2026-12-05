@@ -35,8 +35,10 @@ Rules worth preserving:
   which shares the module graph) requiring a newer Go raises it silently.
 - Versions: govulncheck is pinned by the `tool` directive in `go.mod`, UI packages by
   `package-lock.json`, actions by commit SHA with a `# vX.Y.Z` comment, and images by tag in
-  `docker-compose.yml` and the `FROM` lines of `.devcontainer/Dockerfile`; Dependabot
-  (`.github/dependabot.yml`) bumps all of them, and the dev container features, weekly.
+  `docker-compose.yml` and the `FROM` lines of `.devcontainer/Dockerfile` and the root
+  `Dockerfile`; Dependabot (`.github/dependabot.yml`) bumps all of them, and the dev container
+  features, weekly. The one exception is the distroless base of the root `Dockerfile`, pinned by
+  tag and digest: it has no version tags, so the digest is the only pin, and Dependabot bumps it.
 - golangci-lint, sqlc, golang-migrate and vacuum are pinned by the `ARG`s in
   `.devcontainer/Dockerfile`, each with the sha256 of its linux amd64 and arm64 release archive. It
   is the single place for these versions: CI reads `GOLANGCI_LINT_VERSION`, `VACUUM_VERSION` and
@@ -44,8 +46,11 @@ Rules worth preserving:
   them: bump a version together with both checksums (take them from the release's checksum file, or
   `shasum -a 256` the archives; sqlc publishes none), and update your local golangci-lint too. Keep
   `SQLC_VERSION` equal to the version in the header of the generated `src/api/dal` files.
-- The Dockerfile's `golang` tag should follow the `toolchain` line in `go.mod`. A mismatch is not an
-  error (`GOTOOLCHAIN` stays `auto`, so the newer one is downloaded), only slower.
+- The `golang` tag of both Dockerfiles should follow the `toolchain` line in `go.mod`. In
+  `.devcontainer/Dockerfile` a mismatch is not an error (`GOTOOLCHAIN` stays `auto`, so the newer
+  one is downloaded), only slower. The root `Dockerfile` builds in the `golang` image itself, which
+  sets `GOTOOLCHAIN=local`: a behind tag silently builds the release with the older Go. Its `node`
+  tag follows `src/ui/.nvmrc` the same way; Dependabot cannot see either link, so bump them together.
 - The OpenAPI linter is vacuum, run with `go run …@$(VACUUM_VERSION)` from the Makefile (no install
   needed). It is not a `tool` directive on purpose: it requires a newer `go` line than the API's
   and would add its dependencies to the API's module graph. CI downloads the release binary
