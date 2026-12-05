@@ -245,24 +245,30 @@ their own server: a versioned container image, a `docker-compose.yml` with Postg
 configuration reference, and upgrade notes. Each operator registers their own Google OAuth client
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
-Status: **configuration + UI served from the API binary done** — every setting is read and
-validated at startup and documented in `docs/configuration.md`; the API embeds the UI build and
-serves it at every path outside `/api`. Still open in this phase: the image itself (#122), the
-readiness endpoint (#124), migrations at startup (#166), sign-in restriction (#165), the trusted
-proxy (#167) with CORS and rate limiting (#64), sign-in failures sent to the UI (#119), the
-release workflow (#168, #126) and the self-hosting guide (#169).
+Status: **configuration + UI served from the API binary + image done** — every setting is read
+and validated at startup and documented in `docs/configuration.md`; the API embeds the UI build
+and serves it at every path outside `/api`; the root `Dockerfile` builds both into one distroless
+image. Still open in this phase: the readiness endpoint (#124), migrations at startup (#166),
+sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting (#64), sign-in
+failures sent to the UI (#119), the release workflow (#168, #126) and the self-hosting guide
+(#169).
 
 - **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
   to the UI (#119). Behind a reverse proxy every request comes from the proxy, so the per-IP limit
   of #64 depends on the trusted-proxy setting below.
-- **One image**: a multi-stage distroless Dockerfile (#122) whose API binary serves the UI build,
+- **One image**: a multi-stage distroless Dockerfile whose API binary serves the UI build,
   so an operator runs one origin on one port and the session cookie stays same-origin. A
   readiness endpoint checking Postgres and Redis (#124) for compose health checks and Kubernetes
   probes. Serving the UI is **done** — `webui` embeds `src/api/webui/dist` with `go:embed`
-  (`make ui-embed` copies the Vite build there; the Dockerfile will do the same from a Node
+  (`make ui-embed` copies the Vite build there; the Dockerfile does the same from a Node
   stage), serves hashed assets as immutable and `index.html` for every other path outside `/api`,
   outside the session middleware; unknown `/api` paths are a JSON `not_found`. Without a build the
-  binary serves the API only, so Go builds never need Node.
+  binary serves the API only, so Go builds never need Node. The image is **done** — the root
+  `Dockerfile` builds the UI with Node and a static Go binary (`CGO_ENABLED=0`), both on the build
+  platform with Go cross-compiling, and runs it on `distroless/static-debian13:nonroot` (pinned by
+  digest) with `ENV=production`; `.dockerignore` is an allow list of `src/api` and `src/ui`
+  without `.env` files or local builds. The image has no shell, so its `HEALTHCHECK` waits for
+  #124 (a `healthcheck` subcommand of the binary).
 - **Migrations at startup** (#166): embed the migrations in the binary and apply them when it
   starts (or through a `migrate` subcommand), instead of `make migrate-up` with the golang-migrate
   CLI. Upgrading between versions depends on it; migrations stay forward-only and never edited.
