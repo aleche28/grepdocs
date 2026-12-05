@@ -1,0 +1,18 @@
+# Build context of the root Dockerfile. An allow list: everything is left out except the two
+# directories the build copies, so a new file at the root (a secret, a dump, a local build) never
+# reaches the context by default.
+*
+!src/api/
+!src/ui/
+
+# Left out even inside those directories.
+# .env holds real OAuth secrets; .env.* also covers Vite's .env.local files.
+**/.env
+**/.env.*
+# installed and built inside the image
+src/ui/node_modules/
+src/ui/dist/
+# the image fills it from the UI stage; a local `make ui-embed` copy must not leak in
+src/api/webui/dist/
+# a local `go build` output
+src/api/api
