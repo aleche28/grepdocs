@@ -21,7 +21,7 @@ and lists all of them at once, naming each variable and the problem, never its v
 | `GITHUB_CLIENT_SECRET` | yes      |                         | Client secret of the GitHub App.                                                                                  |
 | `GITHUB_REDIRECT_URL`  | yes      |                         | Absolute `http(s)` URL of `/api/accounts/github/callback`, as registered with the GitHub App.                    |
 | `GITHUB_APP_SLUG`      | no       | none                    | The app's slug (`https://github.com/apps/<slug>`), for its install link. Unset, the link is omitted.             |
-| `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. |
+| `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. When the API serves the UI itself (a binary built after `make ui-embed`, as the release image is), this is the API's own public origin. |
 | `REDIS_ADDR`           | no       | `localhost:6379`        | Redis `host:port` for the session store.                                                                          |
 | `ENV`                  | no       | empty                   | `production`, `development` or empty. `production` marks session cookies `Secure` (HTTPS only) and turns off the Swagger UI at `/api/docs`. Any other value is an error. |
 

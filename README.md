@@ -98,6 +98,19 @@ and no CORS is involved. Sign in at <http://localhost:5173/api/auth/google/login
 - After login and after linking an account, the API redirects to `FRONTEND_URL`, which defaults to
   `http://localhost:5173`. The dev server refuses to start on another port, so the two stay in step.
 
+### Serve the UI from the API
+
+A release runs the UI and the API on one origin: the API binary embeds the UI build and serves it at
+every path outside `/api`. To try that locally:
+
+1. `make ui-embed` builds the UI and copies it to `src/api/webui/dist`, where `go:embed` picks it up.
+2. Set `FRONTEND_URL=http://localhost:3000` in `src/api/.env`, then `make run`.
+3. Open <http://localhost:3000>. The OAuth callbacks already point at `:3000`.
+
+The copy is a snapshot of the UI at the time you ran it: use `make ui-dev` while changing the UI.
+`make ui-embed-clean` removes it, and the API then serves only `/api` again, as it does in a fresh
+clone. Go builds and tests never need a UI build.
+
 ### Try the API in the browser
 
 Outside production (`ENV` is not `production`), the API serves Swagger UI at
@@ -147,6 +160,7 @@ file.
 | Install UI deps       | `make ui-install`                  |
 | Run the UI (`:5173`)  | `make ui-dev`                      |
 | Build the UI          | `make ui-build`                    |
+| Embed the UI in API   | `make ui-embed`                    |
 | UI format / lint      | `make ui-fmt` / `make ui-lint`     |
 | UI checks CI runs     | `make ui-ci`                       |
 

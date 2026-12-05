@@ -34,3 +34,7 @@ go.work.sum
 
 # MacOS
 .DS_Store
+
+# UI build embedded in the API binary (`make ui-embed`); .gitkeep keeps the go:embed pattern valid
+/src/api/webui/dist/*
+!/src/api/webui/dist/.gitkeep

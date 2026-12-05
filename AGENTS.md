@@ -49,6 +49,7 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
 | Install UI deps        | `make ui-install` (`npm ci`)         |
 | Run the UI (`:5173`)   | `make ui-dev`                        |
 | Build the UI           | `make ui-build`                      |
+| Embed UI in the API    | `make ui-embed` (`ui-embed-clean`)   |
 | Run the UI tests       | `make ui-test`                       |
 | UI typecheck / lint    | `make ui-typecheck` / `make ui-lint` |
 | UI format / check      | `make ui-fmt` / `make ui-fmt-check`  |

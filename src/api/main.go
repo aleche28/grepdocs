@@ -21,12 +21,14 @@ import (
 
 	"grepdocs/api/config"
 	"grepdocs/api/credentials"
+	"grepdocs/api/httpx"
 	"grepdocs/api/providers"
 	"grepdocs/api/reposync"
 	"grepdocs/api/routers"
 	"grepdocs/api/secrets"
 	"grepdocs/api/session"
 	"grepdocs/api/syncqueue"
+	"grepdocs/api/webui"
 )
 
 func main() {
@@ -111,12 +113,16 @@ func main() {
 		}()
 	}
 
-	r := chi.NewRouter()
-	r.Use(middleware.Logger)
-	r.Use(middleware.RequestID)
-	r.Use(middleware.Recoverer)
+	var ui http.Handler
+	if build, ok := webui.Embedded(); ok {
+		if ui, err = webui.New(build); err != nil {
+			log.Fatal(err)
+		}
+	} else {
+		log.Println("No UI build embedded: serving the API only (run the UI with `make ui-dev`, or embed it with `make ui-embed`)")
+	}
 
-	r.Route("/api", func(r chi.Router) {
+	r := newRouter(sm.Handle, ui, func(r chi.Router) {
 		r.Get("/ping", func(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte("pong")) // a failed write means the client is gone
 		})
@@ -137,7 +143,7 @@ func main() {
 	// about timeouts: https://blog.cloudflare.com/the-complete-guide-to-golang-net-http-timeouts/#httplistenandserve-is-doing-it-wrong
 	server := &http.Server{
 		Addr:              ":3000",
-		Handler:           sm.Handle(r),
+		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      30 * time.Second,
@@ -160,6 +166,34 @@ func main() {
 	}
 
 	syncPool.Shutdown()
+}
+
+// newRouter serves the routes api registers under /api, inside the session middleware, and the UI
+// build at every other path. With a nil ui, only the API is served (in development, Vite serves the
+// UI). Every unknown path under /api, and every other path without a UI, is a JSON 404, never the
+// UI's HTML page.
+func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router)) *chi.Mux {
+	r := chi.NewRouter()
+	r.Use(middleware.Logger)
+	r.Use(middleware.RequestID)
+	r.Use(middleware.Recoverer)
+
+	// set before Route: Mount passes it down to the /api router and the routers mounted in it
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.WriteError(w, http.StatusNotFound, httpx.CodeNotFound, "not found")
+	})
+
+	r.Route("/api", func(r chi.Router) {
+		// only the API has sessions: the UI's files are the same for everyone, and a session
+		// would cost a Redis round trip and a Set-Cookie on each of them
+		r.Use(sessions)
+		api(r)
+	})
+
+	if ui != nil {
+		r.Handle("/*", ui)
+	}
+	return r
 }
 
 // loadConfig reads .env when there is one, then the configuration from the

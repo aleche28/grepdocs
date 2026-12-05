@@ -17,17 +17,25 @@ the same change.
 
 ```
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
-  └─ sm.Handle          session middleware — loads/creates session, writes cookie, saves on the way out
-      └─ chi router      middleware.Logger / RequestID / Recoverer
-          └─ /api
-              ├─ GET /ping                          (public)
-              ├─ /auth          routers.AuthRoutes             (public: Google OAuth login/callback, logout)
-              ├─ /users         routers.UserRoutes             (RequireAuth)
-              ├─ /providers     routers.ProvidersRoutes        (RequireAuth)
-              ├─ /accounts      routers.ExternalAccountsRoutes (RequireAuth)
-              ├─ /repositories  routers.RepositoriesRoutes     (RequireAuth)
-              └─ /docs          routers.DocsRoutes             (public; not mounted in production)
+  └─ chi router (newRouter)  middleware.Logger / RequestID / Recoverer; unknown paths → JSON 404
+      ├─ /api
+      │   └─ sm.Handle       session middleware — loads/creates session, writes cookie, saves on the way out
+      │       ├─ GET /ping                          (public)
+      │       ├─ /auth          routers.AuthRoutes             (public: Google OAuth login/callback, logout)
+      │       ├─ /users         routers.UserRoutes             (RequireAuth)
+      │       ├─ /providers     routers.ProvidersRoutes        (RequireAuth)
+      │       ├─ /accounts      routers.ExternalAccountsRoutes (RequireAuth)
+      │       ├─ /repositories  routers.RepositoriesRoutes     (RequireAuth)
+      │       └─ /docs          routers.DocsRoutes             (public; not mounted in production)
+      └─ /*                  webui — the embedded UI build, only when the binary has one; no session
 ```
+
+The UI build is embedded with `go:embed` from `src/api/webui/dist`, which `make ui-embed` fills from
+`src/ui/dist` (an embed pattern cannot leave the module). Only a committed `.gitkeep` is there
+otherwise, so Go builds and tests never need Node; the binary then serves the API only. `webui`
+serves hashed `assets/` as immutable, every other file and `index.html` with `no-cache`, and
+`index.html` for any other path so the UI's router handles it — except a missing `assets/` file,
+which is a 404 rather than HTML a browser would try to run as a script.
 
 Each `routers.*Routes(...)` constructor builds a handler struct holding `*pgxpool.Pool` and
 `*session.SessionManager`, then returns a `chi.Router` (`DocsRoutes` has no dependencies). Handlers
