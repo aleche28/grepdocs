@@ -12,7 +12,7 @@ and lists all of them at once, naming each variable and the problem, never its v
 
 | Variable               | Required | Default                 | Description                                                                                                       |
 | ---------------------- | -------- | ----------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`         | yes      |                         | Postgres connection string. Use the `postgres://` URL form: `make migrate-up` (golang-migrate) needs it.          |
+| `DATABASE_URL`         | yes      |                         | Postgres connection string, in the URL or the keyword/value form. `make migrate-*` (the golang-migrate CLI) needs the `postgres://` URL form. |
 | `TOKEN_ENCRYPTION_KEY` | yes      |                         | Base64 of 32 random bytes, the AES-256 key that encrypts provider tokens at rest. See [below](#token-encryption-key). |
 | `GOOGLE_CLIENT_ID`     | yes      |                         | Google OAuth client ID, for sign-in ([setup](howto/setup-google-auth.md)).                                        |
 | `GOOGLE_CLIENT_SECRET` | yes      |                         | Google OAuth client secret.                                                                                       |
@@ -24,6 +24,7 @@ and lists all of them at once, naming each variable and the problem, never its v
 | `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. When the API serves the UI itself (a binary built after `make ui-embed`, as the release image is), this is the API's own public origin. |
 | `REDIS_ADDR`           | no       | `localhost:6379`        | Redis `host:port` for the session store.                                                                          |
 | `ENV`                  | no       | empty                   | `production`, `development` or empty. `production` marks session cookies `Secure` (HTTPS only) and turns off the Swagger UI at `/api/docs`. Any other value is an error. |
+| `MIGRATE_ON_STARTUP`   | no       | `true`                  | `true` or `false`, in any case. `true` applies pending database migrations at startup, before the API serves requests; several instances starting at once take turns. Set `false` only when migrations are applied another way. Any other value is an error. |
 
 Leading and trailing spaces are removed from every value.
 

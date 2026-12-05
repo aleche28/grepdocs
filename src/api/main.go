@@ -21,6 +21,7 @@ import (
 
 	"grepdocs/api/config"
 	"grepdocs/api/credentials"
+	"grepdocs/api/database"
 	"grepdocs/api/httpx"
 	"grepdocs/api/providers"
 	"grepdocs/api/reposync"
@@ -60,6 +61,19 @@ func main() {
 	}
 	defer pool.Close()
 
+	// Graceful shutdown on SIGINT/SIGTERM
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if cfg.MigrateOnStartup {
+		err = database.Migrate(ctx, cfg.DatabaseURL)
+		if err != nil {
+			log.Fatalf("Unable to apply database migrations: %v", err)
+		}
+	} else {
+		log.Print("Automatic database migrations at startup are disabled.")
+	}
+
 	// TODO: maybe in the future migrate to "github.com/alexedwards/scs/v2" to manage session
 	rss := session.NewRedisSessionStore(
 		cfg.RedisAddr,
@@ -88,10 +102,6 @@ func main() {
 	credSvc := credentials.New(pool, tokenCipher, registry)
 	syncSvc := reposync.New(pool, credSvc, registry)
 	syncPool := syncqueue.New(syncSvc)
-
-	// Graceful shutdown on SIGINT/SIGTERM
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	syncPool.Start(ctx)
 

@@ -28,6 +28,10 @@ type Config struct {
 	// Production is ENV=production: Secure session cookies, no Swagger UI
 	Production bool
 
+	// MigrateOnStartup applies pending database migrations before the API
+	// serves requests
+	MigrateOnStartup bool
+
 	DatabaseURL string
 	RedisAddr   string
 
@@ -67,6 +71,7 @@ func Load(getenv func(string) string) (*Config, error) {
 
 	cfg := &Config{
 		Production:         optional(l, "ENV", false, parseEnv),
+		MigrateOnStartup:   optional(l, "MIGRATE_ON_STARTUP", true, parseBool),
 		DatabaseURL:        required(l, "DATABASE_URL", asIs),
 		RedisAddr:          optional(l, "REDIS_ADDR", defaultRedisAddr, parseHostPort),
 		FrontendURL:        optional(l, "FRONTEND_URL", defaultFrontendURL, parseOrigin),
@@ -211,4 +216,17 @@ func parseKey(v string) ([]byte, error) {
 		return nil, fmt.Errorf("must decode to %d bytes, got %d (%s)", secrets.KeySize, len(key), hint)
 	}
 	return key, nil
+}
+
+// parseBool accepts true or false in any case. strconv.ParseBool is not used:
+// its error quotes the value, and it also takes 1, t, T and the like.
+func parseBool(v string) (bool, error) {
+	switch strings.ToLower(v) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, errors.New("must be true or false")
+	}
 }

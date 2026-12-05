@@ -32,6 +32,7 @@ func load(overrides map[string]string) (*Config, error) {
 // wantDefaults is the Config load returns with no overrides
 func wantDefaults() *Config {
 	return &Config{
+		MigrateOnStartup:   true,
 		DatabaseURL:        "postgres://grepdocs:secret@localhost:5432/grepdocs",
 		RedisAddr:          defaultRedisAddr,
 		FrontendURL:        defaultFrontendURL,
@@ -60,6 +61,9 @@ func TestLoad(t *testing.T) {
 		{name: "defaults", want: func(*Config) {}},
 		{name: "production", set: map[string]string{"ENV": "production"}, want: func(c *Config) { c.Production = true }},
 		{name: "development", set: map[string]string{"ENV": "development"}, want: func(*Config) {}},
+		{name: "migrations at startup off", set: map[string]string{"MIGRATE_ON_STARTUP": "false"}, want: func(c *Config) { c.MigrateOnStartup = false }},
+		{name: "migrations at startup in any case", set: map[string]string{"MIGRATE_ON_STARTUP": " FALSE "}, want: func(c *Config) { c.MigrateOnStartup = false }},
+		{name: "migrations at startup on", set: map[string]string{"MIGRATE_ON_STARTUP": "true"}, want: func(*Config) {}},
 		{name: "redis address", set: map[string]string{"REDIS_ADDR": "redis:6379"}, want: func(c *Config) { c.RedisAddr = "redis:6379" }},
 		{name: "app slug trimmed", set: map[string]string{"GITHUB_APP_SLUG": " grepdocs-dev "}, want: func(c *Config) { c.GitHub.AppSlug = "grepdocs-dev" }},
 		{name: "frontend URL", set: map[string]string{"FRONTEND_URL": "https://app.example.com"}, want: func(c *Config) { c.FrontendURL = "https://app.example.com" }},
@@ -102,6 +106,7 @@ func TestLoadInvalid(t *testing.T) {
 		{"missing GitHub client secret", "GITHUB_CLIENT_SECRET", "", "GITHUB_CLIENT_SECRET is required"},
 		{"non-http GitHub redirect URL", "GITHUB_REDIRECT_URL", "ftp://localhost/cb", "GITHUB_REDIRECT_URL must be an absolute"},
 		{"unknown ENV", "ENV", "prod", "ENV must be"},
+		{"migrations at startup not a boolean", "MIGRATE_ON_STARTUP", "yes", "MIGRATE_ON_STARTUP must be true or false"},
 		{"redis address without port", "REDIS_ADDR", "redis", "REDIS_ADDR must be host:port"},
 		{"redis address without host", "REDIS_ADDR", ":6379", "REDIS_ADDR must be host:port"},
 		{"frontend URL of only slashes", "FRONTEND_URL", "/", "FRONTEND_URL must be an absolute"},
@@ -140,7 +145,7 @@ func TestLoadReportsEveryError(t *testing.T) {
 			t.Errorf("error does not name %s: %q", name, err)
 		}
 	}
-	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV"} {
+	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV", "MIGRATE_ON_STARTUP"} {
 		if strings.Contains(err.Error(), optional) {
 			t.Errorf("error names optional %s: %q", optional, err)
 		}
@@ -156,6 +161,7 @@ func TestLoadNeverPrintsValues(t *testing.T) {
 		"FRONTEND_URL":         "https://" + secret + ".example.com/path",
 		"REDIS_ADDR":           secret,
 		"ENV":                  secret,
+		"MIGRATE_ON_STARTUP":   secret,
 	})
 	if err == nil {
 		t.Fatal("Load() error = nil, want an error")
