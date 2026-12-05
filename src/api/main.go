@@ -33,9 +33,19 @@ import (
 )
 
 func main() {
+	// Graceful shutdown on SIGINT/SIGTERM
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if err := serve(ctx); err != nil {
+		log.Fatal(err)
+	}
+}
+
+func serve(ctx context.Context) error {
 	cfg, err := loadConfig()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	googleLoginConfig := &oauth2.Config{
@@ -52,23 +62,19 @@ func main() {
 
 	tokenCipher, err := secrets.NewAESGCMCipher(cfg.TokenEncryptionKey)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("Unable to create database pool: %v", err)
+		return fmt.Errorf("Unable to create database pool: %v", err)
 	}
 	defer pool.Close()
-
-	// Graceful shutdown on SIGINT/SIGTERM
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	if cfg.MigrateOnStartup {
 		err = database.Migrate(ctx, cfg.DatabaseURL)
 		if err != nil {
-			log.Fatalf("Unable to apply database migrations: %v", err)
+			return fmt.Errorf("Unable to apply database migrations: %v", err)
 		}
 	} else {
 		log.Print("Automatic database migrations at startup are disabled.")
@@ -126,7 +132,7 @@ func main() {
 	var ui http.Handler
 	if build, ok := webui.Embedded(); ok {
 		if ui, err = webui.New(build); err != nil {
-			log.Fatal(err)
+			return err
 		}
 	} else {
 		log.Println("No UI build embedded: serving the API only (run the UI with `make ui-dev`, or embed it with `make ui-embed`)")
@@ -176,6 +182,8 @@ func main() {
 	}
 
 	syncPool.Shutdown()
+
+	return nil
 }
 
 // newRouter serves the routes api registers under /api, inside the session middleware, and the UI
