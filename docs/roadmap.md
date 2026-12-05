@@ -245,13 +245,24 @@ their own server: a versioned container image, a `docker-compose.yml` with Postg
 configuration reference, and upgrade notes. Each operator registers their own Google OAuth client
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
+Status: **configuration + UI served from the API binary done** — every setting is read and
+validated at startup and documented in `docs/configuration.md`; the API embeds the UI build and
+serves it at every path outside `/api`. Still open in this phase: the image itself (#122), the
+readiness endpoint (#124), migrations at startup (#166), sign-in restriction (#165), the trusted
+proxy (#167) with CORS and rate limiting (#64), sign-in failures sent to the UI (#119), the
+release workflow (#168, #126) and the self-hosting guide (#169).
+
 - **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
   to the UI (#119). Behind a reverse proxy every request comes from the proxy, so the per-IP limit
   of #64 depends on the trusted-proxy setting below.
-- **One image**: a multi-stage distroless Dockerfile (#122) whose API binary serves the UI build
-  (#123), so an operator runs one origin on one port and the session cookie stays same-origin. A
+- **One image**: a multi-stage distroless Dockerfile (#122) whose API binary serves the UI build,
+  so an operator runs one origin on one port and the session cookie stays same-origin. A
   readiness endpoint checking Postgres and Redis (#124) for compose health checks and Kubernetes
-  probes.
+  probes. Serving the UI is **done** — `webui` embeds `src/api/webui/dist` with `go:embed`
+  (`make ui-embed` copies the Vite build there; the Dockerfile will do the same from a Node
+  stage), serves hashed assets as immutable and `index.html` for every other path outside `/api`,
+  outside the session middleware; unknown `/api` paths are a JSON `not_found`. Without a build the
+  binary serves the API only, so Go builds never need Node.
 - **Migrations at startup** (#166): embed the migrations in the binary and apply them when it
   starts (or through a `migrate` subcommand), instead of `make migrate-up` with the golang-migrate
   CLI. Upgrading between versions depends on it; migrations stay forward-only and never edited.
@@ -260,8 +271,10 @@ and GitHub App (`docs/howto/`). The same image later runs the hosted cloud insta
   App. Empty means open sign-up, which is what the cloud instance will use.
 - **Trusted reverse proxy** (#167): a setting naming the proxies whose `X-Forwarded-For` the
   API trusts for the client IP. Nothing reads it today.
-- **Configuration (#91)**: every setting read in `main.go`, validated at startup with a clear
-  error, and documented in one reference. The env vars are the operator's interface.
+- **Configuration**: every setting read in `main.go`, validated at startup with a clear
+  error, and documented in one reference. The env vars are the operator's interface. **Done** —
+  `config.Load` is the only reader of the environment and reports every invalid setting at once;
+  `docs/configuration.md` is the reference.
 - **Release workflow** (#168): semver starting at `0.x`; a version tag builds, scans and
   pushes the image to GHCR (#126), and a changelog is generated from the conventional commits.
 - **Self-hosting guide** (#169): `docker-compose.yml` for the app with Postgres and Redis, the
