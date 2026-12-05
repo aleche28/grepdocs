@@ -4,6 +4,8 @@ ENV_FILE    := $(GO_DIR)/.env
 ENV_EXAMPLE := $(GO_DIR)/.env.example
 MIGR_PATH   := ./database/migrations
 SPEC        := $(GO_DIR)/openapi/openapi.yaml
+# where the API embeds the UI build from (go:embed cannot reach src/ui/dist)
+WEBUI_DIST  := $(GO_DIR)/webui/dist
 
 # OpenAPI linter, run with `go run` rather than a go.mod tool directive: it requires a newer go
 # line than the API's and would add its dependencies to the API's module graph. Go caches the
@@ -18,7 +20,7 @@ VACUUM         ?= go run github.com/daveshanley/vacuum@$(VACUUM_VERSION)
 DATABASE_URL ?= $(shell sed -n 's/^[[:space:]]*DATABASE_URL[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$$/\1/p' $(ENV_FILE))
 
 .PHONY: help infra-up infra-down not-in-dev-container env run build test test-race fmt fmt-check vet tidy tidy-check lint openapi-lint vuln ci sqlc-generate migrate-up migrate-down migrate-new \
-	ui-install ui-dev ui-build ui-test ui-typecheck ui-lint ui-fmt ui-fmt-check ui-audit ui-ci
+	ui-install ui-dev ui-build ui-embed ui-embed-clean ui-test ui-typecheck ui-lint ui-fmt ui-fmt-check ui-audit ui-ci
 
 help:
 	@echo "GrepDocs targets:"
@@ -45,6 +47,8 @@ help:
 	@echo "  ui-install      Install the UI dependencies from package-lock.json (npm ci)"
 	@echo "  ui-dev          Run the UI dev server on :5173, proxying /api to :3000"
 	@echo "  ui-build        Type-check and build the UI into src/ui/dist"
+	@echo "  ui-embed        Build the UI and copy it where the API binary embeds it from"
+	@echo "  ui-embed-clean  Remove the embedded UI build: the API serves the API only"
 	@echo "  ui-test         Run the UI tests (Vitest)"
 	@echo "  ui-typecheck    Type-check the UI"
 	@echo "  ui-lint         Run ESLint on the UI"
@@ -117,6 +121,15 @@ ui-dev:
 
 ui-build:
 	cd $(UI_DIR) && npm run build
+
+# The next `make run` or `make build` serves the UI from :3000; set FRONTEND_URL to that origin.
+# The copy is a snapshot: run this again after changing the UI, or use `make ui-dev` meanwhile.
+ui-embed: ui-build ui-embed-clean
+	cp -R $(UI_DIR)/dist/. $(WEBUI_DIST)/
+
+# keeps .gitkeep, without which the go:embed pattern would match nothing and the build would fail
+ui-embed-clean:
+	find $(WEBUI_DIST) -mindepth 1 ! -name .gitkeep -delete
 
 ui-test:
 	cd $(UI_DIR) && npm test
