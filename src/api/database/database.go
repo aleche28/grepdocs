@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log"
+	"strconv"
 	"time"
 
 	"github.com/golang-migrate/migrate/v4"
@@ -31,6 +32,7 @@ type migrateRunner interface {
 	Up() error
 	Version() (uint, bool, error)
 	Close() (source, database error)
+	Force(version int) error
 }
 
 type migrator struct {
@@ -55,6 +57,50 @@ func Migrate(ctx context.Context, databaseURL string) error {
 	defer m.close()
 
 	return m.up(ctx)
+}
+
+// SchemaVersion is the migration version a database is at
+type SchemaVersion struct {
+	Version uint
+	Dirty   bool // the migration to Version started but did not complete
+	None    bool // no migration has been applied yet
+}
+
+// String is what `grepdocs migrate version` prints: "8", "7 (dirty)" or "none"
+func (s SchemaVersion) String() string {
+	switch {
+	case s.None:
+		return "none"
+	case s.Dirty:
+		return fmt.Sprintf("%d (dirty)", s.Version)
+	default:
+		return strconv.FormatUint(uint64(s.Version), 10)
+	}
+}
+
+// Version reads the database's migration version. It takes no lock: a migration running in
+// another instance shows as dirty until it completes.
+func Version(ctx context.Context, databaseURL string) (SchemaVersion, error) {
+	m, err := open(ctx, databaseURL)
+	if err != nil {
+		return SchemaVersion{}, err
+	}
+	defer m.close()
+
+	return m.version()
+}
+
+// Force records the database as clean at version v without running any migration, or with no
+// version at all when v is -1. It is the fix for a dirty database, once someone has checked
+// that the schema really is at v. v must be -1 or a version embedded in this binary.
+func Force(ctx context.Context, databaseURL string, v int) error {
+	m, err := open(ctx, databaseURL)
+	if err != nil {
+		return err
+	}
+	defer m.close()
+
+	return m.force(v)
 }
 
 func open(ctx context.Context, databaseURL string) (_ *migrator, err error) {
@@ -153,6 +199,45 @@ func (m *migrator) up(ctx context.Context) error {
 	return fmt.Errorf("apply migrations: %w", err)
 }
 
+func (m *migrator) version() (SchemaVersion, error) {
+	v, dirty, err := m.m.Version()
+	switch {
+	case errors.Is(err, migrate.ErrNilVersion):
+		return SchemaVersion{None: true}, nil
+	case err != nil:
+		return SchemaVersion{}, fmt.Errorf("read schema version: %w", err)
+	}
+	return SchemaVersion{Version: v, Dirty: dirty}, nil
+}
+
+func (m *migrator) force(v int) error {
+	// golang-migrate records any version it is given: an unknown one would make every later
+	// start refuse the database as newer than this binary
+	if v < -1 {
+		return fmt.Errorf("version %d: must be a migration version, or -1 for none", v)
+	}
+	if v >= 0 {
+		r, _, err := m.src.ReadUp(uint(v))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			return fmt.Errorf("no migration %d in this binary, which knows up to %d", v, m.last)
+		case err != nil:
+			return fmt.Errorf("find migration %d: %w", v, err)
+		}
+		_ = r.Close() // only its existence matters
+	}
+
+	if err := m.m.Force(v); err != nil {
+		return fmt.Errorf("record version %d: %w", v, err)
+	}
+	if v == -1 {
+		log.Print("Database schema version cleared: the next migration starts from the first one")
+	} else {
+		log.Printf("Database schema recorded as clean at version %d", v)
+	}
+	return nil
+}
+
 // dirtyError explains a database left dirty at version v: the migration to v started but did
 // not complete. Each migration file runs as one batch of statements, which Postgres runs in one
 // transaction, so a failed migration has usually rolled back and the schema is still at the
@@ -167,16 +252,17 @@ func (m *migrator) dirtyError(v int) error {
 	if err != nil {
 		return fmt.Errorf("database is dirty at version %d; find the first migration: %w", v, err)
 	}
-	fix := "DELETE FROM schema_migrations" // v is the first migration: there is no version before it
+	target := -1 // v is the first migration: there is no version before it
 	if uint(v) != first {
 		prev, err := m.src.Prev(uint(v))
 		if err != nil {
 			return fmt.Errorf("database is dirty at version %d; find the version before it: %w", v, err)
 		}
-		fix = fmt.Sprintf("UPDATE schema_migrations SET version = %d, dirty = false", prev)
+		target = int(prev)
 	}
 	return fmt.Errorf("database is dirty at version %d: that migration did not complete. "+
-		"Check that the schema is still at the version before it, then run %q and restart", v, fix)
+		"Check that the schema is still at the version before it, then run \"grepdocs migrate force %d\" "+
+		"and start GrepDocs again", v, target)
 }
 
 func (m *migrator) tooNewError(v uint) error {

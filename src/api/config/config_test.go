@@ -170,3 +170,31 @@ func TestLoadNeverPrintsValues(t *testing.T) {
 		t.Errorf("error contains a value: %q", err)
 	}
 }
+
+// TestLoadDatabase checks that only DATABASE_URL is read: the other required
+// settings are unset here.
+func TestLoadDatabase(t *testing.T) {
+	const want = "postgres://grepdocs:secret@localhost:5432/grepdocs"
+	got, err := LoadDatabase(func(name string) string {
+		if name == "DATABASE_URL" {
+			return " " + want + " "
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("LoadDatabase() error = %v", err)
+	}
+	if got != want {
+		t.Errorf("LoadDatabase() = %q, want %q", got, want)
+	}
+}
+
+func TestLoadDatabaseMissing(t *testing.T) {
+	_, err := LoadDatabase(func(string) string { return "" })
+	if err == nil {
+		t.Fatal("LoadDatabase() error = nil, want an error")
+	}
+	if !strings.Contains(err.Error(), "DATABASE_URL is required") {
+		t.Errorf("LoadDatabase() error = %q, want it to contain %q", err, "DATABASE_URL is required")
+	}
+}

@@ -18,8 +18,11 @@ import (
 // fakeRunner stands in for *migrate.Migrate
 type fakeRunner struct {
 	version    uint
+	dirty      bool
 	versionErr error // returned by every Version call, e.g. migrate.ErrNilVersion
 	upErr      error
+	forceErr   error
+	forced     *int // the version Force was called with
 
 	stop      <-chan bool // the migrator's stop channel
 	waitStop  bool        // Up blocks until the migrator asks it to stop, then returns nil as golang-migrate does
@@ -37,8 +40,13 @@ func (f *fakeRunner) Up() error {
 	return f.upErr
 }
 
-func (f *fakeRunner) Version() (uint, bool, error) { return f.version, false, f.versionErr }
+func (f *fakeRunner) Version() (uint, bool, error) { return f.version, f.dirty, f.versionErr }
 func (f *fakeRunner) Close() (error, error)        { return nil, nil }
+
+func (f *fakeRunner) Force(v int) error {
+	f.forced = &v
+	return f.forceErr
+}
 
 // testSource has versions 1, 3 and 4: the gap shows the version before 4 is found, not computed
 func testSource(t *testing.T) source.Driver {
@@ -94,14 +102,14 @@ func TestUpFails(t *testing.T) {
 		contains []string // every one must be in the message
 	}{
 		{
-			name:     "dirty: marks the version before it clean, across a gap",
+			name:     "dirty: forces the version before it, across a gap",
 			fake:     fakeRunner{version: 4, upErr: migrate.ErrDirty{Version: 4}},
-			contains: []string{"dirty at version 4", "UPDATE schema_migrations SET version = 3, dirty = false"},
+			contains: []string{"dirty at version 4", `"grepdocs migrate force 3"`},
 		},
 		{
-			name:     "dirty at the first migration: clears the version",
+			name:     "dirty at the first migration: forces no version",
 			fake:     fakeRunner{version: 1, upErr: migrate.ErrDirty{Version: 1}},
-			contains: []string{"dirty at version 1", "DELETE FROM schema_migrations"},
+			contains: []string{"dirty at version 1", `"grepdocs migrate force -1"`},
 		},
 		{
 			name:     "dirty at a version newer than this binary",
@@ -161,6 +169,80 @@ func TestUpInterrupted(t *testing.T) {
 	}
 	if !f.stoppedUp {
 		t.Error("Up was not asked to stop")
+	}
+}
+
+func TestForce(t *testing.T) {
+	for _, v := range []int{-1, 1, 3, 4} {
+		t.Run(strconv.Itoa(v), func(t *testing.T) {
+			f := &fakeRunner{}
+			if err := newTestMigrator(t, f).force(v); err != nil {
+				t.Fatalf("force(%d) = %v, want nil", v, err)
+			}
+			if f.forced == nil || *f.forced != v {
+				t.Errorf("Force called with %v, want %d", f.forced, v)
+			}
+		})
+	}
+}
+
+func TestForceRefuses(t *testing.T) {
+	tests := []struct {
+		name string
+		v    int
+		want string
+	}{
+		{"below -1", -2, "must be a migration version, or -1"},
+		{"a gap between migrations", 2, "no migration 2 in this binary, which knows up to 4"},
+		{"newer than this binary", 9, "no migration 9"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := &fakeRunner{}
+			err := newTestMigrator(t, f).force(tc.v)
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("force(%d) = %v, want an error containing %q", tc.v, err, tc.want)
+			}
+			if f.forced != nil {
+				t.Errorf("Force called with %d, want it not called", *f.forced)
+			}
+		})
+	}
+}
+
+func TestForceFails(t *testing.T) {
+	boom := errors.New("boom")
+	err := newTestMigrator(t, &fakeRunner{forceErr: boom}).force(3)
+	if !errors.Is(err, boom) || !strings.Contains(err.Error(), "record version 3") {
+		t.Errorf("force(3) = %v, want it to wrap %v", err, boom)
+	}
+}
+
+func TestVersion(t *testing.T) {
+	tests := []struct {
+		name string
+		fake fakeRunner
+		want string
+	}{
+		{"clean", fakeRunner{version: 4}, "4"},
+		{"dirty", fakeRunner{version: 3, dirty: true}, "3 (dirty)"},
+		{"empty database", fakeRunner{versionErr: migrate.ErrNilVersion}, "none"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := newTestMigrator(t, &tc.fake).version()
+			if err != nil {
+				t.Fatalf("version() error = %v", err)
+			}
+			if got.String() != tc.want {
+				t.Errorf("version() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+
+	boom := errors.New("boom")
+	if _, err := newTestMigrator(t, &fakeRunner{versionErr: boom}).version(); !errors.Is(err, boom) {
+		t.Errorf("version() error = %v, want it to wrap %v", err, boom)
 	}
 }
 

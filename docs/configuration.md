@@ -8,6 +8,9 @@ file. A variable already set in the environment wins over the same one in `.env`
 The API checks every setting before it connects to anything. If any is missing or invalid, it stops
 and lists all of them at once, naming each variable and the problem, never its value.
 
+`grepdocs migrate` and its subcommands read only `DATABASE_URL`, so a separate migration job needs
+none of the other settings.
+
 ## Settings
 
 | Variable               | Required | Default                 | Description                                                                                                       |

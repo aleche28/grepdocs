@@ -35,9 +35,15 @@ import (
 func main() {
 	// Graceful shutdown on SIGINT/SIGTERM
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	err := run(ctx, os.Args[1:])
+	stop() // here, not deferred: os.Exit and log.Fatal skip deferred calls
 
-	if err := serve(ctx); err != nil {
+	var usage usageError
+	switch {
+	case errors.As(err, &usage):
+		fmt.Fprintf(os.Stderr, "%s\n\n%s", usage, usageText)
+		os.Exit(2)
+	case err != nil:
 		log.Fatal(err)
 	}
 }
@@ -67,14 +73,14 @@ func serve(ctx context.Context) error {
 
 	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
 	if err != nil {
-		return fmt.Errorf("Unable to create database pool: %v", err)
+		return fmt.Errorf("create database pool: %w", err)
 	}
 	defer pool.Close()
 
 	if cfg.MigrateOnStartup {
 		err = database.Migrate(ctx, cfg.DatabaseURL)
 		if err != nil {
-			return fmt.Errorf("Unable to apply database migrations: %v", err)
+			return fmt.Errorf("apply database migrations: %w", err)
 		}
 	} else {
 		log.Print("Automatic database migrations at startup are disabled.")
@@ -215,18 +221,27 @@ func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api fu
 }
 
 // loadConfig reads .env when there is one, then the configuration from the
-// environment. A missing .env is fine: a container or a service manager sets
-// the variables directly, and godotenv never overrides a variable already set.
+// environment
 func loadConfig() (*config.Config, error) {
+	if err := loadEnvFile(); err != nil {
+		return nil, err
+	}
+	return config.Load(os.Getenv)
+}
+
+// loadEnvFile reads .env into the environment when there is one. A missing .env
+// is fine: a container or a service manager sets the variables directly, and
+// godotenv never overrides a variable already set.
+func loadEnvFile() error {
 	var pathErr *fs.PathError
 	switch err := godotenv.Load(); {
 	case err == nil, errors.Is(err, fs.ErrNotExist):
 		// loaded, or no .env: the variables are set in the environment
+		return nil
 	case errors.As(err, &pathErr):
-		return nil, fmt.Errorf("read .env: %w", err)
+		return fmt.Errorf("read .env: %w", err)
 	default:
 		// godotenv's syntax errors quote the file's contents, secrets included
-		return nil, errors.New("read .env: invalid syntax (check quoting and variable names)")
+		return errors.New("read .env: invalid syntax (check quoting and variable names)")
 	}
-	return config.Load(os.Getenv)
 }
