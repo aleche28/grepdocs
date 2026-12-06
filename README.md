@@ -17,7 +17,8 @@ Containers extension (or any client that reads `devcontainer.json`).
 2. Fill in `src/api/.env` (see step 2 of the quick start below). Leave `DATABASE_URL` and
    `REDIS_ADDR` as they are: inside the container they are overridden to reach the `postgres` and
    `redis` services by name.
-3. In the container's terminal: `make migrate-up`, `make run`, and `make ui-dev` in a second one.
+3. In the container's terminal: `make run` (it applies pending database migrations when it starts),
+   and `make ui-dev` in a second one.
 
 Ports 3000 and 5173 are forwarded to the same ports on your machine, because the OAuth redirect URLs
 and `FRONTEND_URL` name them; if either is taken locally, forwarding fails instead of picking
@@ -51,7 +52,7 @@ To work on the host instead, install the prerequisites below.
 
 - **Go 1.26+** — `go.mod` pins `toolchain go1.27.4`, which the `go` command downloads automatically
 - **Docker** (for Postgres, Redis, and pgAdmin via `docker-compose.yml` at the repo root)
-- **golang-migrate** — install with `go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest`
+- **golang-migrate** — only for `make migrate-*`, as the API applies migrations itself; install with `go install -tags 'postgres' github.com/golang-migrate/migrate/v4/cmd/migrate@latest`
 - **sqlc** — install with `brew install sqlc` or `go install github.com/sqlc-dev/sqlc/cmd/sqlc@latest`
   (if `sqlc`/`migrate` are not found, ensure `$(go env GOPATH)/bin` is on your `PATH`)
 - **Node.js 26** (the version in `src/ui/.nvmrc`; `nvm use` picks it up) and npm — for the UI
@@ -70,16 +71,14 @@ cp src/api/.env.example src/api/.env
 #    ... then fill in your OAuth client IDs/secrets (see docs/howto/setup-google-auth.md)
 #    ... and generate a token-encryption key: openssl rand -base64 32
 
-# 3. Apply pending database migrations
-make migrate-up
-
-# 4. (Re)generate the data-access layer from SQL (needed only on schema/query changes)
+# 3. (Re)generate the data-access layer from SQL (needed only on schema/query changes)
 make sqlc-generate
 
-# 5. Run the API server (listen on :3000, routes under /api)
+# 4. Run the API server: it applies pending database migrations, then listens on :3000 (routes
+#    under /api)
 make run
 
-# 6. In a second terminal: install the UI dependencies, then run the UI dev server on :5173
+# 5. In a second terminal: install the UI dependencies, then run the UI dev server on :5173
 make ui-install
 make ui-dev
 ```
@@ -208,7 +207,8 @@ docs/                  # Requirements, user stories, how-to guides
 - `docs/configuration.md` — every environment variable the API reads
 - `docs/howto/setup-google-auth.md` — Google OAuth setup
 - `docs/howto/setup-github-app.md` — GitHub App registration, credentials, and installation
-- `docs/howto/database-migrations.md` — golang-migrate workflow
+- `docs/howto/database-migrations.md` — migrations: writing them, how the API applies them at
+  startup, the `migrate` command, and fixing a dirty database
 - `docs/howto/use-sqlc.md` — sqlc schema/query generation
 - `docs/howto/remote-dev-container.md` — dev container on a remote machine over SSH
 

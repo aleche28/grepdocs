@@ -50,6 +50,11 @@ Classify the migration:
 
 ### 3. Generate SQL
 
+Never write `BEGIN`/`COMMIT` in a migration, nor a statement that cannot run in a transaction (such
+as `CREATE INDEX CONCURRENTLY`): golang-migrate sends each file as one batch, which Postgres runs in
+a single transaction, and that is what makes a failed migration leave no change behind. If a raw
+migration the user gives contains either, point it out before writing the file.
+
 #### Table migration
 
 ```sql
@@ -161,10 +166,9 @@ Migration files created:
 
 Next steps:
 1. Review the generated SQL in the files above
-2. Apply the migration:
-   cd src/api && migrate -path ./database/migrations -database "postgresql://alessio:password@localhost:5432/grepdocs?sslmode=disable" up
-3. Regenerate dal layer:
-   cd src/api && sqlc generate
+2. Apply the migration: make migrate-up
+   (or restart the API: make run applies pending migrations when it starts)
+3. Regenerate the dal layer: make sqlc-generate
 ```
 
 ## Examples
