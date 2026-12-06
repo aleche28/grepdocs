@@ -80,7 +80,8 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
   `src/api/database/migrations/` (never edit an existing one), then the query in
   `src/api/database/queries.sql`, then `make sqlc-generate`. Follow
   `.agents/skills/migration-generator/SKILL.md`, and never run migrations or `sqlc generate` on the
-  user's behalf: write the files and tell them the commands.
+  user's behalf: write the files and tell them the commands. That includes `make run`, and anything
+  else that starts the API: it applies pending migrations at startup.
 - Every response goes through `httpx` (`WriteJSON`, `WriteError`, `WriteErrorWithDetails`,
   `WriteInternalError`); never `http.Error` or hand-rolled JSON. Internal error strings never reach
   the client. A new `httpx.Code*` constant is added to `ApiErrorCode` (`src/ui/src/api/client.ts`)
@@ -154,7 +155,7 @@ under `.agents/skills`, never inside `.claude/skills`.
 - `docs/prd/` — one PRD per feature issue (`NNN-name.md`, by issue number): problem, decisions,
   API and UI changes, acceptance criteria, follow-up issues. Agreed before implementation; check it
   before building the issue it names.
-- `docs/howto/` — Google OAuth setup, GitHub App setup, golang-migrate workflow, sqlc usage,
+- `docs/howto/` — Google OAuth setup, GitHub App setup, migrations and the `migrate` command, sqlc usage,
   running the dev container on a remote machine over SSH.
 - `docs/roadmap.md` — phased build-out plan (not dated), interleaving new features with the open
   `tech-debt` issues each phase depends on or exposes. Update it as phases complete or scope shifts.

@@ -7,11 +7,13 @@ Makefile caveats:
 - `make fmt` rewrites files; `make fmt-check` and `make tidy-check` only print a diff and fail.
 - The `ui-*` targets need `node_modules`, and so does `make ci` (it runs `ui-ci`): run
   `make ui-install` once, and again after `package-lock.json` changes. Only CI installs on its own.
+- `make run` applies pending migrations before it serves (unless `MIGRATE_ON_STARTUP=false`), so
+  `make migrate-up` is optional. After `make migrate-down`, the next `make run` re-applies them.
 - `make migrate-*` parses `DATABASE_URL` out of `src/api/.env` with `sed` and requires the
-  `postgres://` URL form (golang-migrate cannot read pgx keyword/value strings). Override on the
-  command line with `make migrate-up DATABASE_URL=...`.
+  `postgres://` URL form (the golang-migrate CLI cannot read pgx keyword/value strings; the API
+  can). Override on the command line with `make migrate-up DATABASE_URL=...`.
 
-Prerequisites beyond Go and Docker: `golang-migrate`, `sqlc`, and `golangci-lint` on `PATH` (see
+Prerequisites beyond Go and Docker: `golang-migrate` (for `make migrate-*` only), `sqlc`, and `golangci-lint` on `PATH` (see
 README), and Node.js at the version in `src/ui/.nvmrc` for the UI. govulncheck needs no install: it is a `tool` directive in `go.mod`, run with `go tool`.
 The dev container (`.devcontainer/`) has all of them, at the versions pinned in its `Dockerfile`.
 

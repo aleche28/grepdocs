@@ -21,6 +21,7 @@ import (
 
 	"grepdocs/api/config"
 	"grepdocs/api/credentials"
+	"grepdocs/api/database"
 	"grepdocs/api/httpx"
 	"grepdocs/api/providers"
 	"grepdocs/api/reposync"
@@ -32,9 +33,25 @@ import (
 )
 
 func main() {
+	// Graceful shutdown on SIGINT/SIGTERM
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	err := run(ctx, os.Args[1:])
+	stop() // here, not deferred: os.Exit and log.Fatal skip deferred calls
+
+	var usage usageError
+	switch {
+	case errors.As(err, &usage):
+		fmt.Fprintf(os.Stderr, "%s\n\n%s", usage, usageText)
+		os.Exit(2)
+	case err != nil:
+		log.Fatal(err)
+	}
+}
+
+func serve(ctx context.Context) error {
 	cfg, err := loadConfig()
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	googleLoginConfig := &oauth2.Config{
@@ -51,14 +68,23 @@ func main() {
 
 	tokenCipher, err := secrets.NewAESGCMCipher(cfg.TokenEncryptionKey)
 	if err != nil {
-		log.Fatal(err)
+		return err
 	}
 
 	pool, err := pgxpool.New(context.Background(), cfg.DatabaseURL)
 	if err != nil {
-		log.Fatalf("Unable to create database pool: %v", err)
+		return fmt.Errorf("create database pool: %w", err)
 	}
 	defer pool.Close()
+
+	if cfg.MigrateOnStartup {
+		err = database.Migrate(ctx, cfg.DatabaseURL)
+		if err != nil {
+			return fmt.Errorf("apply database migrations: %w", err)
+		}
+	} else {
+		log.Print("Automatic database migrations at startup are disabled.")
+	}
 
 	// TODO: maybe in the future migrate to "github.com/alexedwards/scs/v2" to manage session
 	rss := session.NewRedisSessionStore(
@@ -89,10 +115,10 @@ func main() {
 	syncSvc := reposync.New(pool, credSvc, registry)
 	syncPool := syncqueue.New(syncSvc)
 
-	// Graceful shutdown on SIGINT/SIGTERM
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
+	// Cancelled on a shutdown signal, or by serve itself when the server fails: the workers
+	// stop, and Shutdown below returns, only once it is.
+	ctx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
 	syncPool.Start(ctx)
 
 	ids, err := syncSvc.ResetStuck(ctx)
@@ -116,7 +142,7 @@ func main() {
 	var ui http.Handler
 	if build, ok := webui.Embedded(); ok {
 		if ui, err = webui.New(build); err != nil {
-			log.Fatal(err)
+			return err
 		}
 	} else {
 		log.Println("No UI build embedded: serving the API only (run the UI with `make ui-dev`, or embed it with `make ui-embed`)")
@@ -150,22 +176,26 @@ func main() {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	go func() {
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("Server error: %v", err)
+	serveErr := make(chan error, 1) // buffered: after a shutdown, nobody reads ErrServerClosed
+	go func() { serveErr <- server.ListenAndServe() }()
+
+	var failed error // not err: it may still hold an earlier error that was only logged
+	select {
+	case <-ctx.Done():
+		log.Println("Shutting down server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Graceful shutdown failed: %v", err)
 		}
-	}()
-
-	<-ctx.Done()
-	log.Println("Shutting down server...")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Printf("Graceful shutdown failed: %v", err)
+	case err := <-serveErr:
+		// the server could not start (a port already in use) or stopped on its own
+		failed = fmt.Errorf("serve: %w", err)
+		stopWorkers()
 	}
 
 	syncPool.Shutdown()
+	return failed
 }
 
 // newRouter serves the routes api registers under /api, inside the session middleware, and the UI
@@ -197,18 +227,27 @@ func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api fu
 }
 
 // loadConfig reads .env when there is one, then the configuration from the
-// environment. A missing .env is fine: a container or a service manager sets
-// the variables directly, and godotenv never overrides a variable already set.
+// environment
 func loadConfig() (*config.Config, error) {
+	if err := loadEnvFile(); err != nil {
+		return nil, err
+	}
+	return config.Load(os.Getenv)
+}
+
+// loadEnvFile reads .env into the environment when there is one. A missing .env
+// is fine: a container or a service manager sets the variables directly, and
+// godotenv never overrides a variable already set.
+func loadEnvFile() error {
 	var pathErr *fs.PathError
 	switch err := godotenv.Load(); {
 	case err == nil, errors.Is(err, fs.ErrNotExist):
 		// loaded, or no .env: the variables are set in the environment
+		return nil
 	case errors.As(err, &pathErr):
-		return nil, fmt.Errorf("read .env: %w", err)
+		return fmt.Errorf("read .env: %w", err)
 	default:
 		// godotenv's syntax errors quote the file's contents, secrets included
-		return nil, errors.New("read .env: invalid syntax (check quoting and variable names)")
+		return errors.New("read .env: invalid syntax (check quoting and variable names)")
 	}
-	return config.Load(os.Getenv)
 }

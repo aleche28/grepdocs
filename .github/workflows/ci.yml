@@ -19,6 +19,20 @@ jobs:
     name: check
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      # for the tests that need Postgres (TEST_DATABASE_URL below); each creates its own database
+      postgres:
+        # the image docker-compose.yml runs: bump the two together
+        image: postgres:18.7-trixie
+        env:
+          POSTGRES_PASSWORD: postgres # a throwaway container, reachable only from this job
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,6 +49,8 @@ jobs:
         run: make build
       - name: test
         run: make test-race
+        env:
+          TEST_DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable
 
   lint:
     name: lint

@@ -245,13 +245,14 @@ their own server: a versioned container image, a `docker-compose.yml` with Postg
 configuration reference, and upgrade notes. Each operator registers their own Google OAuth client
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
-Status: **configuration + UI served from the API binary + image done** — every setting is read
-and validated at startup and documented in `docs/configuration.md`; the API embeds the UI build
-and serves it at every path outside `/api`; the root `Dockerfile` builds both into one distroless
-image. Still open in this phase: the readiness endpoint (#124), migrations at startup (#166),
-sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting (#64), sign-in
-failures sent to the UI (#119), the release workflow (#168, #126) and the self-hosting guide
-(#169).
+Status: **configuration + UI served from the API binary + image + migrations at startup done** —
+every setting is read and validated at startup and documented in `docs/configuration.md`; the API
+embeds the UI build and serves it at every path outside `/api`; the root `Dockerfile` builds both
+into one distroless image; the binary applies its embedded migrations when it starts, and has a
+`migrate` command for running them as a separate step. Still open in this phase: the readiness
+endpoint (#124), sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting
+(#64), sign-in failures sent to the UI (#119), the release workflow (#168, #126) and the
+self-hosting guide (#169).
 
 - **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
   to the UI (#119). Behind a reverse proxy every request comes from the proxy, so the per-IP limit
@@ -269,9 +270,14 @@ failures sent to the UI (#119), the release workflow (#168, #126) and the self-h
   digest) with `ENV=production`; `.dockerignore` is an allow list of `src/api` and `src/ui`
   without `.env` files or local builds. The image has no shell, so its `HEALTHCHECK` waits for
   #124 (a `healthcheck` subcommand of the binary).
-- **Migrations at startup** (#166): embed the migrations in the binary and apply them when it
-  starts (or through a `migrate` subcommand), instead of `make migrate-up` with the golang-migrate
-  CLI. Upgrading between versions depends on it; migrations stay forward-only and never edited.
+- **Migrations at startup**: **Done** — `database` embeds the migrations with `go:embed` and
+  applies the pending ones when the API starts, before it serves (`MIGRATE_ON_STARTUP`, default
+  on), so an image upgrades its own database; a Postgres advisory lock lets instances starting
+  together take turns. A dirty database, or one newer than the binary, stops startup with the fix
+  to apply. `grepdocs migrate` runs them as a separate step, `migrate version` prints the version
+  and `migrate force <v>` clears a dirty one; they read only `DATABASE_URL`. Tested against
+  Postgres in CI. Migrations stay forward-only and never edited
+  (`docs/howto/database-migrations.md`).
 - **Restrict who can sign in** (#165): allowed email domains and/or addresses. Without it,
   anyone with a Google account who can reach an instance can sign in and use the operator's GitHub
   App. Empty means open sign-up, which is what the cloud instance will use.

@@ -8,12 +8,19 @@ encryption, or response envelopes.
 `main.go` wires everything; there is no DI container. The only service is `credentials.Service`
 (see `docs/agents/git-providers.md`), built once in `main.go` and injected into the routers that call providers.
 
+Startup and commands: `main` hands the arguments to `run` (`cli.go`). With none it calls `serve`,
+which applies pending migrations (`database.Migrate`, unless `MIGRATE_ON_STARTUP=false`) before
+building anything else, then serves until a shutdown signal or a server error. `migrate`,
+`migrate version` and `migrate force <v>` check their arguments before reading the environment, and
+read only `DATABASE_URL` (`config.LoadDatabase`); a usage error exits with 2. The migrations are
+embedded with `go:embed` in `database/database.go`, so a new file ships with the next build.
+
 Configuration is read in one place: `main.go` loads `.env` when there is one, then calls
-`config.Load(os.Getenv)`, which validates every setting and reports all invalid ones at once,
-naming the variable but never its value. No other package reads the environment: a router that
-needs a setting (for example `FRONTEND_URL`) takes it as a constructor argument. A new setting goes
-in `config.Config`, `config/config_test.go`, `src/api/.env.example` and `docs/configuration.md` in
-the same change.
+`config.Load(os.Getenv)` (or `config.LoadDatabase` for the `migrate` commands), which validates
+every setting and reports all invalid ones at once, naming the variable but never its value. No
+other package reads the environment: a router that needs a setting (for example `FRONTEND_URL`)
+takes it as a constructor argument. A new setting goes in `config.Config`, `config/config_test.go`,
+`src/api/.env.example` and `docs/configuration.md` in the same change.
 
 ```
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
@@ -73,7 +80,10 @@ Two steps, in this order:
 migration files (sequence numbering, column/type syntax, automatic indexes and down-migrations).
 Most agents will not auto-load it — read it directly when generating a migration, and follow its
 rules: never modify existing migrations, and never run migrations or `sqlc generate` on the user's
-behalf; write the files and tell them the commands.
+behalf, which includes starting the API (it migrates at startup); write the files and tell them the
+commands. A migration file never contains `BEGIN`/`COMMIT`: each file already runs in one
+transaction, which is what makes a failed migration leave no change behind
+(`docs/howto/database-migrations.md`).
 
 sqlc overrides map `timestamptz` to `time.Time` / `*time.Time` rather than `pgtype` wrappers.
 
@@ -122,3 +132,17 @@ worker pool (on `testing/synctest`, so its timeouts run on a fake clock). `route
 only code that needs no database (`writeProviderError`, `installDetails`, ID parsing, `isValidRedirectPath`, the docs routes,
 `GET /providers`, the linking redirect helpers, and the linking-flow paths that end before a DB call); other handlers and
 `reposync` stay untested because they hold a concrete `*pgxpool.Pool`, so there is no DB seam yet.
+
+`database` (migrations at startup and the `migrate` command) has unit tests on a fake
+`migrateRunner`, and tests against a real Postgres in `database/postgres_test.go`: an empty
+database, every earlier version, instances migrating at once, dirty then `force`, a newer schema,
+and a failing migration rolling back as a whole. Those need `TEST_DATABASE_URL`, a `postgres://`
+URL of a role that may create databases; each test creates and drops its own `grepdocs_test_*`
+database. Unset, they are skipped locally and fail in CI. From the dev container, the local infra
+is at host `postgres`:
+
+```sh
+TEST_DATABASE_URL='postgres://grepdocs:password@postgres:5432/postgres?sslmode=disable' make test
+```
+
+On the host, use `localhost` instead of `postgres`.

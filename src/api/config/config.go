@@ -28,6 +28,10 @@ type Config struct {
 	// Production is ENV=production: Secure session cookies, no Swagger UI
 	Production bool
 
+	// MigrateOnStartup applies pending database migrations before the API
+	// serves requests
+	MigrateOnStartup bool
+
 	DatabaseURL string
 	RedisAddr   string
 
@@ -67,6 +71,7 @@ func Load(getenv func(string) string) (*Config, error) {
 
 	cfg := &Config{
 		Production:         optional(l, "ENV", false, parseEnv),
+		MigrateOnStartup:   optional(l, "MIGRATE_ON_STARTUP", true, parseBool),
 		DatabaseURL:        required(l, "DATABASE_URL", asIs),
 		RedisAddr:          optional(l, "REDIS_ADDR", defaultRedisAddr, parseHostPort),
 		FrontendURL:        optional(l, "FRONTEND_URL", defaultFrontendURL, parseOrigin),
@@ -86,16 +91,36 @@ func Load(getenv func(string) string) (*Config, error) {
 		},
 	}
 
-	if err := errors.Join(l.errs...); err != nil {
-		return nil, fmt.Errorf("invalid configuration:\n%w", err)
+	if err := l.err(); err != nil {
+		return nil, err
 	}
 	return cfg, nil
+}
+
+// LoadDatabase reads only DATABASE_URL, through getenv like Load. It is for the
+// commands that need nothing else, such as `grepdocs migrate`: a migration job
+// then needs neither the OAuth secrets nor the token encryption key.
+func LoadDatabase(getenv func(string) string) (string, error) {
+	l := &loader{getenv: getenv}
+	databaseURL := required(l, "DATABASE_URL", asIs)
+	if err := l.err(); err != nil {
+		return "", err
+	}
+	return databaseURL, nil
 }
 
 // loader reads settings and collects one error per invalid setting
 type loader struct {
 	getenv func(string) string
 	errs   []error
+}
+
+// err joins the errors of every invalid setting read so far, or is nil
+func (l *loader) err() error {
+	if err := errors.Join(l.errs...); err != nil {
+		return fmt.Errorf("invalid configuration:\n%w", err)
+	}
+	return nil
 }
 
 // get returns a setting with surrounding whitespace removed, which a .env file
@@ -211,4 +236,17 @@ func parseKey(v string) ([]byte, error) {
 		return nil, fmt.Errorf("must decode to %d bytes, got %d (%s)", secrets.KeySize, len(key), hint)
 	}
 	return key, nil
+}
+
+// parseBool accepts true or false in any case. strconv.ParseBool is not used:
+// its error quotes the value, and it also takes 1, t, T and the like.
+func parseBool(v string) (bool, error) {
+	switch strings.ToLower(v) {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, errors.New("must be true or false")
+	}
 }
