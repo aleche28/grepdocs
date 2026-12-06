@@ -35,7 +35,8 @@ React + TypeScript, built with Vite, React Router for routes, TanStack Query for
   mutation that fails with `not_authenticated` refetches that query (`queryClient.ts`), so a
   session that expires mid-use also ends on the login page. Signing in is a plain link to
   `apiUrl('/auth/google/login')`, the one deliberate exception to `apiFetch`: only a full-page
-  navigation can follow the redirect to Google. Logout calls `queryClient.clear()` so the next user
+  navigation can follow the redirect to Google. A failed sign-in comes back to
+  `/login?error=<code>` (`parseLoginError`), which the login page shows in a `Banner`. Logout calls `queryClient.clear()` so the next user
   in the tab sees none of the previous one's data. A redirect path read from the URL goes through
   `safeRedirectPath` before any client-side navigation.
 - `AppLayout` is also the app shell (navigation, current user, sign out). Pages show a failed API

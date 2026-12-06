@@ -121,4 +121,60 @@ describe('LoginPage', () => {
     expect(router.state.location.pathname).toBe('/login')
     expect(queryClient.getQueryData(meQueryKey)).toEqual(ada)
   })
+
+  test.each([
+    ['access_denied', 'Sign-in was cancelled on Google.'],
+    ['invalid_state', 'The sign-in session expired. Try again.'],
+    ['login_failed', 'Google did not complete the sign-in. Try again.'],
+    ['server_error', 'Something went wrong while signing in. Try again.'],
+    ['some_new_code', 'Something went wrong while signing in. Try again.'],
+  ])('explains a failed sign-in (%s)', async (code, message) => {
+    signedOut()
+    renderLogin(`/login?error=${code}`)
+
+    expect(screen.getByRole('alert')).toHaveTextContent(message)
+    expect(
+      screen.getByRole('link', { name: 'Sign in with Google' }),
+    ).toHaveAttribute('href', '/api/auth/google/login')
+  })
+
+  test('drops the error from the URL but keeps the redirect', async () => {
+    signedOut()
+    const { router } = renderLogin(
+      `/login?${new URLSearchParams({ error: 'access_denied', redirect: '/repositories/12' })}`,
+    )
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Sign-in was cancelled on Google.',
+    )
+    expect(router.state.location.search).toBe(
+      `?${new URLSearchParams({ redirect: '/repositories/12' })}`,
+    )
+    expect(
+      screen.getByRole('link', { name: 'Sign in with Google' }),
+    ).toHaveAttribute(
+      'href',
+      `/api/auth/google/login?${new URLSearchParams({ redirect: '/repositories/12' })}`,
+    )
+    expect(screen.getByText(note)).toBeInTheDocument()
+  })
+
+  test('dismisses the error', async () => {
+    signedOut()
+    const { user } = renderLogin('/login?error=login_failed')
+
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  test('shows no error without one in the URL', async () => {
+    signedOut()
+    renderLogin()
+
+    expect(
+      await screen.findByRole('link', { name: 'Sign in with Google' }),
+    ).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
 })

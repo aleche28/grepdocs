@@ -79,9 +79,12 @@ paths:
           example: /repositories/3
       responses:
         "307":
-          $ref: "#/components/responses/Redirect"
-        "500":
-          $ref: "#/components/responses/Internal"
+          description: |
+            Redirect to Google's consent screen or, on failure, to `FRONTEND_URL/login` with
+            `error=server_error` (see `googleCallback`).
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
 
   /auth/google/callback:
     get:
@@ -92,17 +95,39 @@ paths:
         Called by Google, not by clients. Verifies the state token, exchanges the code, upserts
         the user, regenerates the session ID, and redirects to `FRONTEND_URL` + the path stored
         at login (`/` by default).
+
+        Every failure redirects to `FRONTEND_URL/login` instead, with an `error` code below and,
+        when the sign-in started from another page, that page as `redirect`, so signing in again
+        lands there. The codes are a stable contract mirrored by the UI and never carry
+        Google-supplied text; the real error is logged server-side.
+
+        | Query                 | When                                                |
+        | --------------------- | --------------------------------------------------- |
+        | `error=access_denied` | The user cancelled on Google's consent screen.      |
+        | `error=invalid_state` | State missing or wrong (expired flow, second tab).  |
+        | `error=login_failed`  | Google returned an error, no code, or a bad code.   |
+        | `error=server_error`  | Anything else.                                      |
       security: []
       parameters:
         - $ref: "#/components/parameters/OAuthState"
         - $ref: "#/components/parameters/OAuthCode"
+        - name: error
+          in: query
+          required: false
+          description: |
+            OAuth error from Google, read before `code`. `access_denied` (the user cancelled)
+            redirects with `error=access_denied`; any other value with `login_failed`.
+          schema:
+            type: string
+            examples: [access_denied]
       responses:
         "307":
-          $ref: "#/components/responses/Redirect"
-        "400":
-          $ref: "#/components/responses/BadRequest"
-        "500":
-          $ref: "#/components/responses/Internal"
+          description: |
+            Redirect to `FRONTEND_URL` + the stored path after sign-in, or to `FRONTEND_URL/login`
+            with an error code above.
+          headers:
+            Location:
+              $ref: "#/components/headers/Location"
 
   /auth/logout:
     post:
@@ -267,12 +292,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/Provider"
         - $ref: "#/components/parameters/OAuthState"
-        - name: code
-          in: query
-          required: false
-          description: The authorization code to exchange for tokens. Absent when `error` is set.
-          schema:
-            type: string
+        - $ref: "#/components/parameters/OAuthCode"
         - name: error
           in: query
           required: false
@@ -684,8 +704,8 @@ components:
     OAuthCode:
       name: code
       in: query
-      required: true
-      description: The authorization code to exchange for tokens.
+      required: false
+      description: The authorization code to exchange for tokens. Absent when `error` is set.
       schema:
         type: string
 
@@ -702,11 +722,6 @@ components:
         examples: [30]
 
   responses:
-    Redirect:
-      description: Redirect to the next step of the OAuth flow.
-      headers:
-        Location:
-          $ref: "#/components/headers/Location"
     Message:
       description: The operation succeeded.
       content:
