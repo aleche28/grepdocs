@@ -245,18 +245,23 @@ their own server: a versioned container image, a `docker-compose.yml` with Postg
 configuration reference, and upgrade notes. Each operator registers their own Google OAuth client
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
-Status: **configuration + UI served from the API binary + image + migrations at startup done** —
+Status: **configuration + UI served from the API binary + image + migrations at startup + sign-in
+failures sent to the UI done** —
 every setting is read and validated at startup and documented in `docs/configuration.md`; the API
 embeds the UI build and serves it at every path outside `/api`; the root `Dockerfile` builds both
 into one distroless image; the binary applies its embedded migrations when it starts, and has a
-`migrate` command for running them as a separate step. Still open in this phase: the readiness
+`migrate` command for running them as a separate step; a failed Google sign-in lands on the UI's
+login page with a message instead of a JSON error. Still open in this phase: the readiness
 endpoint (#124), sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting
-(#64), sign-in failures sent to the UI (#119), the release workflow (#168, #126) and the
-self-hosting guide (#169).
+(#64), the release workflow (#168, #126) and the self-hosting guide (#169).
 
 - **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
-  to the UI (#119). Behind a reverse proxy every request comes from the proxy, so the per-IP limit
-  of #64 depends on the trusted-proxy setting below.
+  to the UI. Behind a reverse proxy every request comes from the proxy, so the per-IP limit of #64
+  depends on the trusted-proxy setting below. Sign-in failures are **done** — every failure of the
+  Google callback (and of starting the flow) redirects to `FRONTEND_URL/login?error=<code>`
+  (`access_denied`, `invalid_state`, `login_failed`, `server_error`), keeping the page the user set
+  out for as `redirect`; the login page explains the code in a `Banner`. The callback now
+  regenerates the session ID before storing the user in it.
 - **One image**: a multi-stage distroless Dockerfile whose API binary serves the UI build,
   so an operator runs one origin on one port and the session cookie stays same-origin. A
   readiness endpoint checking Postgres and Redis (#124) for compose health checks and Kubernetes
