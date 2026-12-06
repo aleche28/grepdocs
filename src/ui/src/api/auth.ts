@@ -76,6 +76,38 @@ export function googleLoginUrl(redirect: string): string {
   return `${url}?${new URLSearchParams({ redirect })}`
 }
 
+// The error codes the API puts in the redirect to /login when Google sign-in
+// fails. They mirror the constants in src/api/routers/auth.go (listed in
+// docs/api.md → Auth): add a code to both in one change.
+export type LoginErrorCode =
+  'access_denied' | 'invalid_state' | 'login_failed' | 'server_error'
+
+// A record rather than an array, so the compiler rejects a code missing from
+// either the type or the list.
+const loginErrorCodes: Record<LoginErrorCode, true> = {
+  access_denied: true,
+  invalid_state: true,
+  login_failed: true,
+  server_error: true,
+}
+
+function isLoginErrorCode(value: string): value is LoginErrorCode {
+  return Object.hasOwn(loginErrorCodes, value)
+}
+
+// Reads the sign-in error from the login page's query, or null when there is
+// none. A code this UI does not know becomes server_error, so a newer API
+// never leaves the user without a message.
+export function parseLoginError(
+  params: URLSearchParams,
+): LoginErrorCode | null {
+  const error = params.get('error')
+  if (error === null) {
+    return null
+  }
+  return isLoginErrorCode(error) ? error : 'server_error'
+}
+
 // Returns value when it is a path on this origin, or "/" otherwise. The API
 // checks the path it redirects to as well; this check guards the client-side
 // navigation the login page does for a user who is already signed in.

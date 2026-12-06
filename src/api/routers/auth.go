@@ -9,6 +9,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -47,6 +48,38 @@ func AuthRoutes(config *oauth2.Config, frontendURL string, pool *pgxpool.Pool, s
 	return r
 }
 
+// Values of the error query parameter on FRONTEND_URL/login when Google
+// sign-in fails. They are a stable contract mirrored by the UI
+// (src/ui/src/api/auth.ts), and never carry Google-supplied text.
+const (
+	loginErrAccessDenied = "access_denied" // the user cancelled at Google
+	loginErrInvalidState = "invalid_state" // state missing or wrong (expired flow, second tab)
+	loginErrLoginFailed  = "login_failed"  // Google error, no code, or a bad code
+	loginErrServerError  = "server_error"  // anything else
+)
+
+// loginErrorURL returns the UI login page that ends a failed sign-in, for the
+// UI origin frontend (FRONTEND_URL). redirect is the page the user set out
+// for, kept so that signing in again still lands there; "/" and an invalid
+// path are left out.
+func loginErrorURL(frontend, code, redirect string) string {
+	v := url.Values{"error": {code}}
+	if redirect != "/" && isValidRedirectPath(redirect) {
+		v.Set("redirect", redirect)
+	}
+	return frontend + "/login?" + v.Encode()
+}
+
+// googleAuthError maps Google's OAuth error parameter (RFC 6749 §4.1.2.1) to a
+// redirect code. Only a cancel gets its own code: the raw value is
+// Google-supplied, so it never reaches the URL.
+func googleAuthError(errParam string) string {
+	if errParam == "access_denied" {
+		return loginErrAccessDenied
+	}
+	return loginErrLoginFailed
+}
+
 // googleLogin initiates the Google OAuth flow
 func (h *AuthHandler) googleLogin(w http.ResponseWriter, r *http.Request) {
 	redirectPath := r.URL.Query().Get("redirect")
@@ -57,7 +90,8 @@ func (h *AuthHandler) googleLogin(w http.ResponseWriter, r *http.Request) {
 	// Generate a random state token for CSRF protection
 	state, err := generateStateToken()
 	if err != nil {
-		httpx.WriteInternalError(w, err)
+		log.Printf("auth: generating oauth state: %v", err)
+		h.redirectLoginError(w, r, loginErrServerError, redirectPath)
 		return
 	}
 
@@ -67,78 +101,91 @@ func (h *AuthHandler) googleLogin(w http.ResponseWriter, r *http.Request) {
 	sess.SetUIRedirectPage(redirectPath)
 
 	// offline to get a refresh token for long-term access
-	url := h.oauthConfig.AuthCodeURL(state, oauth2.AccessTypeOffline)
-	http.Redirect(w, r, url, http.StatusTemporaryRedirect)
+	authURL := h.oauthConfig.AuthCodeURL(state, oauth2.AccessTypeOffline)
+	http.Redirect(w, r, authURL, http.StatusTemporaryRedirect)
 }
 
-// googleCallback handles the OAuth callback from Google
+// googleCallback handles the OAuth callback from Google. It is a full-page
+// navigation, so every failure redirects to the UI's login page with an error
+// code rather than writing an error envelope.
 func (h *AuthHandler) googleCallback(w http.ResponseWriter, r *http.Request) {
-	// Get state from session
+	// both single-use: read them before any early return, so neither outlives
+	// this flow
 	sess, _ := session.GetSession(h.sessionMgr, r)
-	oauthState := sess.GetOAuthStateToken()
-	if oauthState == "" {
-		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeBadRequest, "Oauth state token not found in session")
+	sessState := sess.GetOAuthStateToken()
+	redirectPath := sess.GetUIRedirectPage()
+
+	userID, failCode := h.signIn(r.Context(), r.URL.Query(), sessState)
+	if failCode != "" {
+		h.redirectLoginError(w, r, failCode, redirectPath)
 		return
 	}
 
-	// Extract and compare state
-	state := r.URL.Query().Get("state")
-	if state == "" || state != oauthState {
-		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeBadRequest, "Invalid state parameter")
+	// Regenerate the session ID before it holds the user, to prevent fixation:
+	// if this fails, the session saved under the old ID is still anonymous
+	if err := h.sessionMgr.Regenerate(r.Context(), sess); err != nil {
+		log.Printf("auth: regenerating session: %v", err)
+		h.redirectLoginError(w, r, loginErrServerError, redirectPath)
 		return
 	}
+	sess.SetUserID(userID)
 
-	// Extract the authorization code from the URL
-	code := r.URL.Query().Get("code")
+	// backstop: googleLogin only stores valid paths
+	if !isValidRedirectPath(redirectPath) {
+		redirectPath = "/"
+	}
+
+	//nolint:gosec // G710: the origin is FRONTEND_URL and redirectPath passed isValidRedirectPath
+	http.Redirect(w, r, h.frontendURL+redirectPath, http.StatusTemporaryRedirect)
+}
+
+// signIn runs the callback once the session values are read: it checks the
+// state, exchanges the code, and loads or creates the user. It returns the
+// user's ID, or the redirect code to fail with.
+func (h *AuthHandler) signIn(ctx context.Context, query url.Values, sessState string) (int64, string) {
+	if sessState == "" || query.Get("state") != sessState {
+		return 0, loginErrInvalidState
+	}
+
+	// read before code: a cancel comes back with error and no code
+	if errParam := query.Get("error"); errParam != "" {
+		//nolint:gosec // G706: %q escapes control characters in Google's error param
+		log.Printf("auth: google authorization returned error %q", errParam)
+		return 0, googleAuthError(errParam)
+	}
+
+	code := query.Get("code")
 	if code == "" {
-		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeBadRequest, "Code not found in URL")
-		return
+		return 0, loginErrLoginFailed
 	}
 
-	// Exchange the code for an access token
-	token, err := h.oauthConfig.Exchange(r.Context(), code)
+	token, err := h.oauthConfig.Exchange(ctx, code)
 	if err != nil {
-		log.Printf("oauth token exchange failed: %v", err)
-		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeBadRequest, "Invalid or expired authorization code")
-		return
+		log.Printf("auth: google code exchange: %v", err)
+		return 0, loginErrLoginFailed
 	}
 
-	// Fetch user info from Google
-	userInfo, err := fetchGoogleUserInfo(r.Context(), token.AccessToken)
+	userInfo, err := fetchGoogleUserInfo(ctx, token.AccessToken)
 	if err != nil {
-		httpx.WriteInternalError(w, err)
-		return
+		log.Printf("auth: fetching google user: %v", err)
+		return 0, loginErrServerError
 	}
 
-	// Get or create user in database
 	q := dal.New(h.dbPool)
-	user, err := q.UpsertUserByGoogleId(r.Context(), dal.UpsertUserByGoogleIdParams{
+	user, err := q.UpsertUserByGoogleId(ctx, dal.UpsertUserByGoogleIdParams{
 		Fullname: userInfo.FullName,
 		Email:    userInfo.Email,
 		GoogleID: userInfo.Id,
 	})
 	if err != nil {
-		httpx.WriteInternalError(w, err)
-		return
+		log.Printf("auth: storing user: %v", err)
+		return 0, loginErrServerError
 	}
+	return user.ID, ""
+}
 
-	// authenticate user and save id in session
-	sess.SetUserID(user.ID)
-
-	// Regenerate session ID to prevent fixation
-	if err := h.sessionMgr.Regenerate(r.Context(), sess); err != nil {
-		httpx.WriteInternalError(w, err)
-		return
-	}
-
-	redirectPath := sess.GetUIRedirectPage()
-	if !isValidRedirectPath(redirectPath) {
-		httpx.WriteError(w, http.StatusBadRequest, httpx.CodeBadRequest, "Invalid UI redirect path")
-		return
-	}
-
-	//nolint:gosec // G710: the origin is FRONTEND_URL and redirectPath passed isValidRedirectPath
-	http.Redirect(w, r, h.frontendURL+redirectPath, http.StatusTemporaryRedirect)
+func (h *AuthHandler) redirectLoginError(w http.ResponseWriter, r *http.Request, code, redirectPath string) {
+	http.Redirect(w, r, loginErrorURL(h.frontendURL, code, redirectPath), http.StatusTemporaryRedirect)
 }
 
 // logout handles user logout

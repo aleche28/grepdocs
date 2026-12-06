@@ -95,15 +95,35 @@ the origin always comes from `FRONTEND_URL`, so a path that passes the check can
 server-side copy of the UI routes would drift. Arbitrary URLs are never accepted (open-redirect
 risk).
 
-**`GET /api/auth/google/callback`** exchanges `code`, verifies `state` (single-use — read once
-from the session, which clears it), loads-or-creates the user by Google ID, regenerates the
-session ID (anti-fixation), and redirects to `FRONTEND_URL` + the stored redirect path (`/` when
-none was stored). The path is checked again here as a backstop.
+**`GET /api/auth/google/callback`** verifies `state` (single-use — read once from the session,
+which clears it), exchanges `code`, loads-or-creates the user by Google ID, regenerates the
+session ID (anti-fixation) before storing the user in it, and redirects to `FRONTEND_URL` + the
+stored redirect path (`/` when none was stored). The path is checked again here as a backstop, and
+falls back to `/`.
 
-| Query   | Description                          |
-| ------- | ------------------------------------- |
-| `code`  | Authorization code from Google        |
-| `state` | Must match the session-stored value   |
+| Query   | Description                                                  |
+| ------- | ------------------------------------------------------------- |
+| `state` | Must match the session-stored value                           |
+| `code`  | Authorization code from Google; absent when `error` is set    |
+| `error` | OAuth error from Google, such as `access_denied` on a cancel  |
+
+**Redirects on failure.** The callback is a full-page navigation, so it never answers with a JSON
+envelope: every failure redirects to `FRONTEND_URL/login` with one of these codes, which the login
+page explains. They are a stable contract mirrored by the UI (`src/ui/src/api/auth.ts`), built with
+`url.Values`, and never carry Google-supplied text; the real error is logged server-side. When the
+sign-in started from a page other than `/`, that page is kept as `redirect`, so signing in again
+lands there.
+
+| Query                 | When                                                        |
+| --------------------- | ------------------------------------------------------------ |
+| `error=access_denied` | The user cancelled on Google's consent screen.              |
+| `error=invalid_state` | State missing or wrong (expired flow, second tab).          |
+| `error=login_failed`  | Google returned an error, no code, or a bad code.           |
+| `error=server_error`  | Anything else (user info fetch, database, session store).   |
+
+Google's `error` parameter is read before `code`, so a cancel is reported as `access_denied` rather
+than as a missing code. `login` uses the same redirect when it cannot start the flow
+(`error=server_error`).
 
 **`POST /api/auth/logout`** clears the session cookie and its Redis entry. Idempotent: succeeds
 even when there is no session.
