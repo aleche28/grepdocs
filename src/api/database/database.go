@@ -103,16 +103,21 @@ func Force(ctx context.Context, databaseURL string, v int) error {
 	return m.force(v)
 }
 
-func open(ctx context.Context, databaseURL string) (_ *migrator, err error) {
+func open(ctx context.Context, databaseURL string) (*migrator, error) {
+	return openWith(ctx, databaseURL, embedded, "migrations")
+}
+
+// openWith opens a migrator for the migrations in dir of fsys: the embedded ones, or test ones.
+func openWith(ctx context.Context, databaseURL string, fsys fs.FS, dir string) (_ *migrator, err error) {
 	// the parser pgxpool uses, so both the URL and the keyword/value forms work
 	cfg, err := pgx.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
 
-	src, err := iofs.New(embedded, "migrations")
+	src, err := iofs.New(fsys, dir)
 	if err != nil {
-		return nil, fmt.Errorf("read embedded migrations: %w", err)
+		return nil, fmt.Errorf("read migrations: %w", err)
 	}
 	// From here on every failure must close what is open. conn is the *sql.DB until the driver
 	// takes it over, then the driver, whose Close closes the *sql.DB too.

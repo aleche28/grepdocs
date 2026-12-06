@@ -122,3 +122,17 @@ worker pool (on `testing/synctest`, so its timeouts run on a fake clock). `route
 only code that needs no database (`writeProviderError`, `installDetails`, ID parsing, `isValidRedirectPath`, the docs routes,
 `GET /providers`, the linking redirect helpers, and the linking-flow paths that end before a DB call); other handlers and
 `reposync` stay untested because they hold a concrete `*pgxpool.Pool`, so there is no DB seam yet.
+
+`database` (migrations at startup and the `migrate` command) has unit tests on a fake
+`migrateRunner`, and tests against a real Postgres in `database/postgres_test.go`: an empty
+database, every earlier version, instances migrating at once, dirty then `force`, a newer schema,
+and a failing migration rolling back as a whole. Those need `TEST_DATABASE_URL`, a `postgres://`
+URL of a role that may create databases; each test creates and drops its own `grepdocs_test_*`
+database. Unset, they are skipped locally and fail in CI. From the dev container, the local infra
+is at host `postgres`:
+
+```sh
+TEST_DATABASE_URL='postgres://grepdocs:password@postgres:5432/postgres?sslmode=disable' make test
+```
+
+On the host, use `localhost` instead of `postgres`.
