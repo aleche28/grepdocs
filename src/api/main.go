@@ -115,6 +115,10 @@ func serve(ctx context.Context) error {
 	syncSvc := reposync.New(pool, credSvc, registry)
 	syncPool := syncqueue.New(syncSvc)
 
+	// Cancelled on a shutdown signal, or by serve itself when the server fails: the workers
+	// stop, and Shutdown below returns, only once it is.
+	ctx, stopWorkers := context.WithCancel(ctx)
+	defer stopWorkers()
 	syncPool.Start(ctx)
 
 	ids, err := syncSvc.ResetStuck(ctx)
@@ -172,24 +176,26 @@ func serve(ctx context.Context) error {
 		IdleTimeout:       60 * time.Second,
 	}
 
-	go func() {
-		if err := server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("Server error: %v", err)
+	serveErr := make(chan error, 1) // buffered: after a shutdown, nobody reads ErrServerClosed
+	go func() { serveErr <- server.ListenAndServe() }()
+
+	var failed error // not err: it may still hold an earlier error that was only logged
+	select {
+	case <-ctx.Done():
+		log.Println("Shutting down server...")
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			log.Printf("Graceful shutdown failed: %v", err)
 		}
-	}()
-
-	<-ctx.Done()
-	log.Println("Shutting down server...")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		log.Printf("Graceful shutdown failed: %v", err)
+	case err := <-serveErr:
+		// the server could not start (a port already in use) or stopped on its own
+		failed = fmt.Errorf("serve: %w", err)
+		stopWorkers()
 	}
 
 	syncPool.Shutdown()
-
-	return nil
+	return failed
 }
 
 // newRouter serves the routes api registers under /api, inside the session middleware, and the UI
