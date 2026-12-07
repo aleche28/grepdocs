@@ -30,8 +30,8 @@ func testRouter(t *testing.T, withUI bool) (http.Handler, *[]string) {
 	}
 
 	api := func(r chi.Router) {
-		r.Get("/ping", func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte("pong"))
+		r.Get("/me", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("me"))
 		})
 		// a mounted router, as the real routes are, to check that it gets the JSON 404 too
 		auth := chi.NewRouter()
@@ -41,7 +41,17 @@ func testRouter(t *testing.T, withUI bool) (http.Handler, *[]string) {
 		r.Mount("/auth", auth)
 	}
 
-	return newRouter(sessions, ui, api), &sessionPaths
+	// mounted with a route, as the real health routes are: registering a route on /api before
+	// the session middleware is what made chi panic, so a stub without routes would hide it
+	health := func(r chi.Router) {
+		h := chi.NewRouter()
+		h.Get("/live", func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte("live"))
+		})
+		r.Mount("/health", h)
+	}
+
+	return newRouter(sessions, ui, api, health), &sessionPaths
 }
 
 func get(h http.Handler, target string) *httptest.ResponseRecorder {
@@ -66,20 +76,35 @@ func assertJSONNotFound(t *testing.T, rec *httptest.ResponseRecorder) {
 func TestRouterServesAPIWithSessions(t *testing.T) {
 	h, sessionPaths := testRouter(t, true)
 
-	rec := get(h, "/api/ping")
+	rec := get(h, "/api/me")
 
-	if rec.Code != http.StatusOK || rec.Body.String() != "pong" {
-		t.Fatalf("GET /api/ping = %d %q, want 200 pong", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK || rec.Body.String() != "me" {
+		t.Fatalf("GET /api/me = %d %q, want 200 me", rec.Code, rec.Body.String())
 	}
 	if len(*sessionPaths) != 1 {
-		t.Errorf("session middleware ran for %v, want /api/ping", *sessionPaths)
+		t.Errorf("session middleware ran for %v, want /api/me", *sessionPaths)
+	}
+}
+
+func TestRouterServesHealthWithoutSessions(t *testing.T) {
+	h, sessionPaths := testRouter(t, true)
+
+	rec := get(h, "/api/health/live")
+
+	if rec.Code != http.StatusOK || rec.Body.String() != "live" {
+		t.Fatalf("GET /api/health/live = %d %q, want 200 live", rec.Code, rec.Body.String())
+	}
+	if len(*sessionPaths) != 0 {
+		t.Errorf("session middleware ran for %v, want no health path", *sessionPaths)
 	}
 }
 
 func TestRouterUnknownAPIPathIsJSON(t *testing.T) {
 	h, _ := testRouter(t, true)
 
-	for _, target := range []string{"/api", "/api/", "/api/nope", "/api/auth/nope", "/api/repositories/12/nope"} {
+	for _, target := range []string{
+		"/api", "/api/", "/api/nope", "/api/auth/nope", "/api/repositories/12/nope", "/api/health/nope",
+	} {
 		t.Run(target, func(t *testing.T) {
 			assertJSONNotFound(t, get(h, target))
 		})

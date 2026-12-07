@@ -17,7 +17,7 @@ improvising a new one.
 - **Paths**: kebab-case, lowercase (`/api/accounts`, not `/api/Accounts` or `/api/account_list`).
 - **Fields**: `snake_case` in every JSON body, request or response.
 - **Auth**: cookie session (Redis-backed session manager). Every route under `/api` requires
-  authentication except `GET /api/ping` and the three routes under `/api/auth` (login, callback,
+  authentication except the two probes under `/api/health` and the three routes under `/api/auth` (login, callback,
   logout). Authenticated routes reject unauthenticated requests with `401 not_authenticated`.
 - **Providers**: `provider` is one of `github`, `bitbucket` (later `gitlab`). A syntactically
   invalid value (not in the enum) should return `400 bad_request`. A valid provider with no
@@ -68,9 +68,12 @@ improvising a new one.
 
 ## Health
 
-| Method | Path    | Auth | Status      | Description                    |
-| ------ | ------- | ---- | ----------- | ------------------------------ |
-| GET    | `/ping` | N    | Implemented | Health check, returns `pong`.  |
+Both run outside the session middleware: a probe gets no cookie.
+
+| Method | Path            | Auth | Status      | Description                                                                                                   |
+| ------ | --------------- | ---- | ----------- | ------------------------------------------------------------------------------------------------------------- |
+| GET    | `/health/live`  | N    | Implemented | Liveness: returns `live` while the process serves requests; checks no dependency.                             |
+| GET    | `/health/ready` | N    | Implemented | Readiness: `200 {"status":"ready"}` when Postgres and Redis answer within 2s, else `503 service_unavailable`. |
 
 ## Auth
 

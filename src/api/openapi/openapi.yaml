@@ -9,8 +9,8 @@ info:
     This spec describes only the endpoints that are implemented. `docs/api.md` is the design
     proposal for the rest (document drafts and rendering, search, groups, pagination).
 
-    **Authentication.** Every route requires a session cookie except `GET /ping` and the routes
-    under `/auth`. To use "Try it out" from Swagger UI, open `/api/auth/google/login` in a browser
+    **Authentication.** Every route requires a session cookie except the routes under `/health`
+    and `/auth`. To use "Try it out" from Swagger UI, open `/api/auth/google/login` in a browser
     tab on the same origin first: the browser then sends the `session` cookie with every request.
     Swagger UI cannot set the cookie itself (browsers forbid scripts from setting `Cookie`).
 
@@ -38,20 +38,71 @@ security:
   - sessionCookie: []
 
 paths:
-  /ping:
+  /health/live:
     get:
       tags: [health]
-      operationId: ping
-      summary: Health check
+      operationId: live
+      summary: Liveness probe
+      description: |
+        Answers as long as the process serves requests. Checks no dependency, so a database
+        outage does not make an orchestrator restart every instance. No session: a probe gets no
+        cookie.
       security: []
       responses:
         "200":
           description: The server is up.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
           content:
             text/plain:
               schema:
                 type: string
-                const: pong
+                const: live
+
+  /health/ready:
+    get:
+      tags: [health]
+      operationId: ready
+      summary: Readiness probe
+      description: |
+        Pings Postgres and Redis concurrently and answers within 2 seconds, even when one of them
+        hangs: a dependency that has not answered by then counts as failed. For Compose health
+        checks and Kubernetes readiness probes, whose timeout must be longer than 2 seconds. No
+        session: a probe gets no cookie.
+      security: []
+      responses:
+        "200":
+          description: Every dependency answered.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: ready
+        "503":
+          description: |
+            A dependency failed or did not answer in time (`service_unavailable`).
+            `details.failed` names them; the errors themselves are only logged.
+          headers:
+            Cache-Control:
+              $ref: "#/components/headers/NoStore"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+              example:
+                error:
+                  code: service_unavailable
+                  message: not ready
+                  details:
+                    failed: [redis]
 
   /auth/google/login:
     get:
@@ -720,6 +771,11 @@ components:
       schema:
         type: integer
         examples: [30]
+    NoStore:
+      description: The answer is about this moment; caches must not keep it.
+      schema:
+        type: string
+        const: no-store
 
   responses:
     Message:
@@ -893,6 +949,12 @@ components:
           type: string
           format: uri
           description: Where to install the provider app to grant repository access.
+        failed:
+          type: array
+          items:
+            type: string
+            enum: [postgres, redis]
+          description: The dependencies that failed or did not answer, from the readiness probe.
 
     Message:
       type: object

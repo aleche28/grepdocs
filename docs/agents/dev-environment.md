@@ -60,7 +60,8 @@ Dev container rules worth preserving:
   `.devcontainer/docker-compose.yml`): in the Docker variant it would start a second, empty
   Postgres/Redis/pgAdmin on the container's `localhost`, while the app uses the compose services.
   Run it on the host.
-Health check: <http://localhost:3000/api/ping> returns `pong`.
+Health check: <http://localhost:3000/api/health/live> returns `live`; `/api/health/ready` also
+pings Postgres and Redis.
 
 Interactive API docs (Swagger UI) are at <http://localhost:3000/api/docs>, mounted only when `ENV`
 is not `production`. Sign in first at <http://localhost:3000/api/auth/google/login>: requests from

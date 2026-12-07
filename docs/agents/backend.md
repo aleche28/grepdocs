@@ -26,8 +26,8 @@ takes it as a constructor argument. A new setting goes in `config.Config`, `conf
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
   └─ chi router (newRouter)  middleware.Logger / RequestID / Recoverer; unknown paths → JSON 404
       ├─ /api
-      │   └─ sm.Handle       session middleware — loads/creates session, writes cookie, saves on the way out
-      │       ├─ GET /ping                          (public)
+      │   ├─ /health         routers.HealthRoutes — GET /live, GET /ready (public; no session: probes send no cookie)
+      │   └─ sm.Handle       session middleware, in a chi Group — loads/creates session, writes cookie, saves on the way out
       │       ├─ /auth          routers.AuthRoutes             (public: Google OAuth login/callback, logout)
       │       ├─ /users         routers.UserRoutes             (RequireAuth)
       │       ├─ /providers     routers.ProvidersRoutes        (RequireAuth)
