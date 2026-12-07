@@ -27,7 +27,7 @@ help:
 	@echo "  infra-up        Start Postgres, Redis, pgAdmin in Docker"
 	@echo "  infra-down      Stop the Docker infra"
 	@echo "  env             Create $(ENV_FILE) from $(ENV_EXAMPLE) if missing"
-	@echo "  run             Run the API server (go run main.go)"
+	@echo "  run             Run the API server (go run .)"
 	@echo "  build           Build the API module"
 	@echo "  test            Run the test suite (go test ./...)"
 	@echo "  test-race       Run the test suite with the race detector"
@@ -75,7 +75,7 @@ env:
 	@test -f $(ENV_FILE) || (cp $(ENV_EXAMPLE) $(ENV_FILE) && echo "Created $(ENV_FILE) — fill in your secrets.")
 
 run:
-	cd $(GO_DIR) && go run main.go
+	cd $(GO_DIR) && go run .
 
 build:
 	cd $(GO_DIR) && go build
