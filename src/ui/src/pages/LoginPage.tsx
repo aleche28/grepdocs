@@ -83,6 +83,8 @@ function loginErrorMessage(error: LoginErrorCode): string {
       return 'The sign-in session expired. Try again.'
     case 'login_failed':
       return 'Google did not complete the sign-in. Try again.'
+    case 'not_allowed':
+      return "This Google account can't sign in to this GrepDocs instance. Ask its administrator for access."
     case 'server_error':
       return 'Something went wrong while signing in. Try again.'
   }

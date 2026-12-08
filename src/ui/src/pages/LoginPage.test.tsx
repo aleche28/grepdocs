@@ -126,6 +126,10 @@ describe('LoginPage', () => {
     ['access_denied', 'Sign-in was cancelled on Google.'],
     ['invalid_state', 'The sign-in session expired. Try again.'],
     ['login_failed', 'Google did not complete the sign-in. Try again.'],
+    [
+      'not_allowed',
+      "This Google account can't sign in to this GrepDocs instance. Ask its administrator for access.",
+    ],
     ['server_error', 'Something went wrong while signing in. Try again.'],
     ['some_new_code', 'Something went wrong while signing in. Try again.'],
   ])('explains a failed sign-in (%s)', async (code, message) => {
