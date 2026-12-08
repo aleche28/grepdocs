@@ -1,12 +1,16 @@
 name: Image
 
-# The release image (root Dockerfile): built, scanned and smoke-tested on every PR and push to main,
-# then pushed to GHCR from main only, signed and with an SBOM attached. See docs/agents/ci.md.
+# The release image (root Dockerfile): built, scanned and smoke-tested on every PR, push to main and
+# release tag, then pushed to GHCR from main and release tags only, signed and with an SBOM
+# attached. release.yml creates the tags. See docs/agents/ci.md.
 
 on:
   push:
     branches:
       - main
+    # vX.Y.Z and pre-releases like vX.Y.Z-rc.1, created by release.yml (docs/howto/release.md)
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+*"
   pull_request:
   # new vulnerabilities are published without any change to this repository
   schedule:
@@ -18,12 +22,18 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  # only cancel on PR updates; pushes on main queue up, so an older run never overwrites :main last
+  # only cancel on PR updates; pushes on main queue up, so an older run never overwrites :main last.
+  # Each tag is its own ref, so a release never waits for, or cancels, a run on main.
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   IMAGE: ghcr.io/${{ github.repository }}
   PLATFORMS: linux/amd64,linux/arm64
+  # What the binary reports (src/api/version.go; the Dockerfile drops the "v"). Only a release tag
+  # links in a version and its commit: every other build says "dev", so a commit that leaves
+  # src/api and src/ui alone reuses every cached layer instead of rebuilding the Go binary.
+  VERSION: ${{ github.ref_type == 'tag' && github.ref_name || 'dev' }}
+  REVISION: ${{ github.ref_type == 'tag' && github.sha || '' }}
 
 jobs:
   build:
@@ -71,9 +81,14 @@ jobs:
           DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
         with:
           images: ${{ env.IMAGE }}
+          # On a release tag: X.Y.Z, X.Y and latest; a pre-release (vX.Y.Z-rc.1) gets only X.Y.Z-rc.1,
+          # as {{major}}.{{minor}} and latest (flavor latest=auto) skip pre-releases. sha-<short> is
+          # main's only: a release tag of the same commit would overwrite it with another binary.
           tags: |
-            type=sha
+            type=sha,enable={{is_default_branch}}
             type=raw,value=main,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
           labels: |
             org.opencontainers.image.licenses=MIT
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -87,6 +102,9 @@ jobs:
           load: true
           tags: grepdocs:ci
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            REVISION=${{ env.REVISION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
       # fixable HIGH/CRITICAL only, like govulncheck's reachable-only report: a finding with no fix
@@ -122,6 +140,16 @@ jobs:
         id: smoke
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
+          # the version and commit the build args set (the exact format is version_test.go's job)
+          got=$(docker run --rm grepdocs:ci version)
+          want="grepdocs ${VERSION#v}"
+          # in a variable, not inline: bash fails to match an empty ${REVISION::7} in a quoted pattern
+          short=${REVISION::7}
+          case "$got" in
+            "$want"*"$short"*) ;;
+            *) echo "::error::version printed '$got', want '$want' and commit '$short'"; exit 1 ;;
+          esac
+
           key=$(openssl rand -base64 32)
           echo "::add-mask::$key"
           docker run -d --name grepdocs --network host \
@@ -166,14 +194,18 @@ jobs:
           platforms: ${{ env.PLATFORMS }}
           push: false
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            REVISION=${{ env.REVISION }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  # The only job that can write packages or request an OIDC token, and only on a push to main.
+  # The only job that can write packages or request an OIDC token, and only on a push: on.push
+  # lists only main and release tags, so a new push trigger there would publish too.
   push:
     name: push
     needs: build
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event_name == 'push' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -201,6 +233,9 @@ jobs:
           tags: ${{ needs.build.outputs.tags }}
           labels: ${{ needs.build.outputs.labels }}
           annotations: ${{ needs.build.outputs.annotations }}
+          build-args: |
+            VERSION=${{ env.VERSION }}
+            REVISION=${{ env.REVISION }}
           cache-from: type=gha
           sbom: true
           provenance: mode=max

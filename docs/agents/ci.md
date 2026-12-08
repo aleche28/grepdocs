@@ -2,9 +2,9 @@
 
 Moved from `AGENTS.md`. Read it before changing workflows, lint config, or pinned tool versions.
 
-Three workflows in `.github/workflows/`. `ci.yml` and `security.yml` call `make` from the repo root
+Four workflows in `.github/workflows/`. `ci.yml` and `security.yml` call `make` from the repo root
 (the Makefile does the `cd src/api`, so do not set a default `working-directory`); `image.yml` uses
-the Docker actions:
+the Docker actions and `release.yml` uses release-please:
 
 - `ci.yml` — job `check` (`tidy-check`, `vet`, `build`, `test-race`, with Postgres and Redis
   service containers and `TEST_DATABASE_URL` and `TEST_REDIS_ADDR` set for the tests that need
@@ -15,17 +15,33 @@ the Docker actions:
 - `security.yml` — `make vuln` (govulncheck) and `make ui-audit` (`npm audit`) on PRs, pushes to
   `main`, a weekly cron, and manually.
 - `image.yml` — the release image from the root `Dockerfile`, on the same triggers as
-  `security.yml`. Job `build` builds linux/amd64 into Docker, scans it with Trivy, smoke-tests it,
-  then builds linux/amd64 and linux/arm64 without pushing. Job `push`, only on a push to `main`,
-  rebuilds both from the GitHub Actions build cache, pushes them to `ghcr.io/<owner>/grepdocs`
-  tagged `sha-<short>` and `main` with an SBOM and provenance attached, and signs the pushed digest
-  with cosign (keyless). `make image` builds the same image locally, for the current platform only.
+  `security.yml` plus every pushed `vX.Y.Z` tag. Job `build` builds linux/amd64 into Docker, scans
+  it with Trivy, smoke-tests it, then builds linux/amd64 and linux/arm64 without pushing. Job
+  `push`, only on a push to `main` or of a release tag, rebuilds both from the GitHub Actions build
+  cache, pushes them to `ghcr.io/<owner>/grepdocs` with an SBOM and provenance attached, and signs
+  the pushed digest with cosign (keyless). A push to `main` is tagged `sha-<short>` and `main`; a
+  release tag `vX.Y.Z` is tagged `X.Y.Z`, `X.Y` and `latest`, and a pre-release `vX.Y.Z-rc.N` only
+  `X.Y.Z-rc.N`. `make image` builds the same image locally, for the current platform only.
+- `release.yml` — release-please, on every push to `main`. It keeps one release PR open with the
+  next version and its `CHANGELOG.md` section, computed from the conventional commits since the
+  last release; merging it tags `vX.Y.Z` and creates the GitHub release, and the tag starts
+  `image.yml`. Cutting a release, and the GitHub App it needs, are in `docs/howto/release.md`.
 
 Image workflow rules:
 
 - Only the `push` job has `packages: write` and `id-token: write`, and it runs only on a push to
-  `main`: a PR, including one from a fork, never pushes or signs. Keep any new step that needs a
-  write permission in that job.
+  `main` or of a `v*` tag: a PR, including one from a fork, never pushes or signs. Keep any new
+  step that needs a write permission in that job.
+- The binary reports its build (`grepdocs version`, and the first line of the startup log) from
+  the `VERSION` and `REVISION` build args, which the Dockerfile links in with `-X main.version` and
+  `-X main.revision` (`src/api/version.go`). The workflow's `VERSION` and `REVISION` env set them:
+  the tag and its commit on a release tag, and `dev` with no commit otherwise. Do not pass the
+  commit on other builds: a value that changes on every commit rebuilds the Go binary for both
+  platforms even when `src/api` and `src/ui` did not change, and re-pushes `main`. Every build step
+  passes the same args, or the push job would miss the build job's cache. The smoke test checks
+  what `version` prints.
+- `sha-<short>` is tagged on `main` only: a release tag of the same commit, whose binary differs,
+  would overwrite it.
 - Both platforms build on every PR. The Dockerfile's build stages run on `$BUILDPLATFORM` and Go
   cross-compiles, so arm64 needs no QEMU; keep the final stage free of `RUN`, or it would.
 - The scan fails on **fixable** HIGH and CRITICAL findings only (`ignore-unfixed`), in OS packages,
@@ -46,7 +62,26 @@ Image workflow rules:
 - GHCR creates a new package private: after the first push, set it to public once in the package
   settings. The `org.opencontainers.image.source` annotation links the package to the repository.
 - Verify a pushed image with the `cosign verify` command printed in the `push` job's summary: the
-  certificate identity is this workflow on `refs/heads/main`.
+  certificate identity is this workflow on the ref it ran for, `refs/heads/main` or
+  `refs/tags/vX.Y.Z`.
+- The weekly run rescans `main` only, not the released images.
+
+Release workflow rules:
+
+- release-please runs with a token of the release GitHub App (`RELEASE_APP_CLIENT_ID` variable,
+  `RELEASE_APP_PRIVATE_KEY` secret), never `GITHUB_TOKEN`. GitHub starts no workflow for a PR or a
+  tag created with `GITHUB_TOKEN`, so the release PR would never get the checks the `main` ruleset
+  requires, and the tag would never start `image.yml`. The token is narrowed to contents, pull
+  requests and issues (for the PR's labels), and only this job can see it.
+- How commits map to versions and changelog sections (`bump-minor-pre-major`,
+  `bump-patch-for-minor-pre-major`, `changelog-sections` in `release-please-config.json`) is in
+  `docs/howto/release.md` → "Versions": change the config and that section together.
+- `CHANGELOG.md` and `.release-please-manifest.json` are written by release-please, in its PR:
+  never edit them by hand.
+- `bootstrap-sha` in `release-please-config.json` is the commit the first release's notes start
+  after. It matters only until the first release exists; leave it in place.
+- The `concurrency` group never cancels a run: a cancelled run could leave a tag without its
+  release.
 
 Rules worth preserving:
 

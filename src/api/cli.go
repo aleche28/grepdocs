@@ -25,9 +25,10 @@ const usageText = `usage: grepdocs [command]
   migrate version      print the schema version: a number, "N (dirty)" or "none"
   migrate force <v>    record version <v> as clean without running any migration
                        (-1: no version); only after checking the schema is really at <v>
+  version              print the version and the commit it was built from
   help                 print this help
 
-The migrate commands read only DATABASE_URL; healthcheck reads nothing.
+The migrate commands read only DATABASE_URL; healthcheck and version read nothing.
 `
 
 const (
@@ -53,6 +54,12 @@ func run(ctx context.Context, args []string) error {
 		return healthcheckCommand(ctx, args[1:])
 	case "migrate":
 		return migrateCommand(ctx, args[1:])
+	case "version":
+		if len(args) > 1 {
+			return usageError("version takes no arguments")
+		}
+		fmt.Println("grepdocs", versionString())
+		return nil
 	case "help", "-h", "--help":
 		fmt.Print(usageText)
 		return nil

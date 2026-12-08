@@ -91,7 +91,7 @@ image:
 		echo "make image needs Docker: run it on the host or in the Docker dev container (.devcontainer/docker/)." >&2; \
 		exit 1; \
 	}
-	docker build -t $(IMAGE) .
+	docker build --build-arg REVISION=$(shell git rev-parse HEAD) -t $(IMAGE) .
 
 test:
 	cd $(GO_DIR) && go test ./...

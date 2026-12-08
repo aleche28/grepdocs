@@ -32,12 +32,18 @@ COPY src/api/ ./
 COPY --from=ui /src/ui/dist/ ./webui/dist/
 ARG TARGETOS
 ARG TARGETARCH
+# What `grepdocs version` and the startup log print (src/api/version.go). The context has no .git,
+# so Go records no commit here: image.yml passes a release's tag (the "v" is dropped) and commit,
+# and `make image` the commit. Declared just before the build, so they only invalidate this layer.
+ARG VERSION=dev
+ARG REVISION=
 # CGO_ENABLED=0: a static binary, which the distroless static image needs (it has no libc).
 # -trimpath drops local paths from the binary; -s -w drop the symbol table and DWARF debug info.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH \
-    go build -trimpath -ldflags="-s -w" -o /out/grepdocs .
+    go build -trimpath -ldflags="-s -w -X main.version=${VERSION#v} -X main.revision=${REVISION}" \
+    -o /out/grepdocs .
 
 # --- Runtime ----------------------------------------------------------------------------------
 # No shell, package manager or libc: only CA certificates (for Google and GitHub), tzdata and a
