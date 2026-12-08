@@ -17,24 +17,17 @@ type RedisSessionStore struct {
 	absoluteExpiration time.Duration
 }
 
+// NewRedisSessionStore stores sessions through client, which main.go shares with the rate limits
 func NewRedisSessionStore(
-	address string,
-	password string,
+	client *redis.Client,
 	idleExpiration time.Duration,
 	absoluteExpiration time.Duration,
 ) *RedisSessionStore {
-	rss := &RedisSessionStore{
-		client: redis.NewClient(&redis.Options{
-			Addr:     address,
-			Password: password,
-			DB:       0,
-			Protocol: 2,
-		}),
+	return &RedisSessionStore{
+		client:             client,
 		idleExpiration:     idleExpiration,
 		absoluteExpiration: absoluteExpiration,
 	}
-
-	return rss
 }
 
 func (s *RedisSessionStore) Read(ctx context.Context, id string) (*models.Session, error) {

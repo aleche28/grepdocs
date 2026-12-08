@@ -2,6 +2,7 @@ import { CircleAlert } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { ApiError } from '../api/client.ts'
 import { isNotAuthenticated } from '../api/auth.ts'
+import { retryAfterText } from './errorText.ts'
 
 interface ApiErrorMessageProps {
   error: unknown
@@ -16,8 +17,9 @@ interface ApiErrorMessageProps {
 
 // The one way pages show a failed API call. Envelope messages are written for
 // users (internal errors arrive as a generic message), and the client-only
-// codes carry their own, so the message is shown as is. Errors that need a
-// page-specific action, such as app_not_installed, are handled by that page.
+// codes carry their own, so the message is shown as is, followed by when to try
+// again when the API sent Retry-After. Errors that need a page-specific action,
+// such as app_not_installed, are handled by that page.
 export function ApiErrorMessage({
   error,
   title,
@@ -30,9 +32,7 @@ export function ApiErrorMessage({
     return null
   }
 
-  const text =
-    message ??
-    (error instanceof ApiError ? error.message : 'Something went wrong.')
+  const text = message ?? defaultText(error)
 
   return (
     <div role="alert" className="error">
@@ -48,4 +48,14 @@ export function ApiErrorMessage({
       </div>
     </div>
   )
+}
+
+function defaultText(error: unknown): string {
+  if (!(error instanceof ApiError)) {
+    return 'Something went wrong.'
+  }
+  if (error.retryAfter !== undefined) {
+    return `${error.message}. ${retryAfterText(error.retryAfter)}`
+  }
+  return error.message
 }

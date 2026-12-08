@@ -8,7 +8,7 @@ import (
 )
 
 // ClientIP sets the request's RemoteAddr to the client's IP address, without a port, for every
-// handler and middleware after it: the request log, and later the per-IP rate limit (#64). It
+// handler and middleware after it: the request log and the rate limits (IPKey). It
 // must come before them in the chain.
 //
 // X-Forwarded-For is client-controlled, so it is read only on connections from an address in

@@ -24,13 +24,15 @@ none of the other settings.
 | `GITHUB_CLIENT_SECRET` | yes      |                         | Client secret of the GitHub App.                                                                                  |
 | `GITHUB_REDIRECT_URL`  | yes      |                         | Absolute `http(s)` URL of `/api/accounts/github/callback`, as registered with the GitHub App.                    |
 | `GITHUB_APP_SLUG`      | no       | none                    | The app's slug (`https://github.com/apps/<slug>`), for its install link. Unset, the link is omitted.             |
-| `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. When the API serves the UI itself (a binary built after `make ui-embed`, as the release image is), this is the API's own public origin. |
-| `REDIS_ADDR`           | no       | `localhost:6379`        | Redis `host:port` for the session store.                                                                          |
+| `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. When the API serves the UI itself (a binary built after `make ui-embed`, as the release image is), this is the API's own public origin. It is also the only other origin whose pages may call the API. See [below](#cross-origin-requests). |
+| `REDIS_ADDR`           | no       | `localhost:6379`        | Redis `host:port` for the session store and the rate limit counters.                                              |
 | `ENV`                  | no       | empty                   | `production`, `development` or empty. `production` marks session cookies `Secure` (HTTPS only) and turns off the Swagger UI at `/api/docs`. Any other value is an error. |
 | `ALLOWED_EMAIL_DOMAINS` | no     | none                    | Comma-separated email domains whose Google accounts may sign in, such as `example.com,example.org`. Matched exactly, ignoring case: a subdomain must be listed itself, and a wildcard is an error. See [below](#who-can-sign-in). |
 | `ALLOWED_EMAILS`       | no       | none                    | Comma-separated email addresses that may sign in, in addition to `ALLOWED_EMAIL_DOMAINS`. See [below](#who-can-sign-in). |
 | `MIGRATE_ON_STARTUP`   | no       | `true`                  | `true` or `false`, in any case. `true` applies pending database migrations at startup, before the API serves requests; several instances starting at once take turns. Set `false` only when migrations are applied another way. Any other value is an error. |
 | `TRUSTED_PROXIES`      | no       | none                    | Comma-separated IP addresses and CIDR ranges of the reverse proxies in front of the API, such as `10.0.0.1,172.16.0.0/12`. The client IP is read from `X-Forwarded-For` only on connections from them. See [below](#running-behind-a-reverse-proxy). |
+| `RATE_LIMIT_AUTH`      | no       | `30`                    | Requests a minute each client IP may make to `/api/auth` (sign-in and logout). `0` turns the limit off. See [below](#rate-limits). |
+| `RATE_LIMIT_API`       | no       | `300`                   | Requests a minute each signed-in user, or each client IP without a session, may make to `/api`. `0` turns the limit off. See [below](#rate-limits). |
 
 Leading and trailing spaces are removed from every value.
 
@@ -73,6 +75,44 @@ client can put anything there. If every address is trusted, the client is the le
 Do not trust a range that clients can connect from, such as `0.0.0.0/0`, unless the API cannot be
 reached except through the proxy: any client could then choose its own IP address. `Forwarded`
 (RFC 7239) and `X-Real-IP` are not read.
+
+## Cross-origin requests
+
+The UI the release image serves comes from the API itself, and in development the Vite dev server
+forwards `/api` to the API, so the UI's requests are same-origin and no cross-origin setting is
+needed. When you serve the UI from another origin than the API instead, set `FRONTEND_URL` to that
+origin: its pages may then call the API with the session cookie (CORS), and pages from any other
+origin may not read the API's responses.
+
+Pages from other origins cannot change anything either: a `POST`, `PATCH` or `DELETE` that a
+browser sends from another origin than the API's own or `FRONTEND_URL` is refused with
+`403 cross_origin`, whatever its content type. Requests without a browser's `Sec-Fetch-Site` or
+`Origin` header, such as `curl` or a script, are not affected. Browsers older than 2023 send no
+`Sec-Fetch-Site`; for them, the API compares the `Origin` header with `Host`, so a reverse proxy in
+front of such users must pass the original `Host` on (nginx: `proxy_set_header Host $host;`).
+
+## Rate limits
+
+Each client gets a budget of requests per minute, and a request over it is answered
+`429 too_many_requests` with a `Retry-After` header saying how many seconds are left until the next
+minute starts. There are two budgets:
+
+- `RATE_LIMIT_AUTH` (default 30) for `/api/auth`, per client IP: signing in costs a call to Google
+  and a database write, and no user is known yet. A sign-in takes two requests.
+- `RATE_LIMIT_API` (default 300) for every request under `/api`, `/api/auth` included, per signed-in
+  user, or per client IP for a request without a session. Users behind the same address (an
+  office network) each have their own budget once signed in.
+
+An IPv6 client is counted by its `/64` network, since one client usually holds a whole `/64`.
+Behind a reverse proxy, set `TRUSTED_PROXIES`: otherwise every request seems to come from the
+proxy, and all anonymous clients share one budget. The health probes (`/api/health`) and the UI's
+own files are never limited.
+
+The counters are in Redis, so every API instance using the same Redis shares them, and they survive
+a restart. Each minute is a fixed window, so a client can make up to twice its budget across the
+turn of a minute. If Redis cannot be reached, requests are let through rather than refused, and
+the API logs the error. Set a limit to `0` to turn it off, for example when a proxy in front of the
+API already limits requests. The API logs both limits at startup.
 
 ## Token encryption key
 

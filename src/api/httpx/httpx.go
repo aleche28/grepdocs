@@ -14,9 +14,17 @@ const (
 	CodeConflict           = "conflict"
 	CodeNotImplemented     = "not_implemented"
 	CodeInternal           = "internal"
-	CodeRateLimited        = "rate_limited"
 	CodeAppNotInstalled    = "app_not_installed"
 	CodeServiceUnavailable = "service_unavailable"
+
+	// CodeRateLimited is a git provider's rate limit; CodeTooManyRequests is
+	// the API's own limit on a client
+	CodeRateLimited     = "rate_limited"
+	CodeTooManyRequests = "too_many_requests"
+
+	// CodeCrossOrigin refuses a request that another site's page sent: not
+	// forbidden, which the UI reads as a linked account to re-link
+	CodeCrossOrigin = "cross_origin"
 )
 
 func WriteJSON(w http.ResponseWriter, status int, data any) {

@@ -8,6 +8,8 @@ export type ApiErrorCode =
   | 'not_implemented'
   | 'internal'
   | 'rate_limited'
+  | 'too_many_requests'
+  | 'cross_origin'
   | 'app_not_installed'
   | 'service_unavailable'
 

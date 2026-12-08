@@ -28,10 +28,11 @@ takes it as a constructor argument. A new setting goes in `config.Config`, `conf
 ```
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
   └─ chi router (newRouter)  RequestID / ClientIP / Logger / Recoverer; unknown paths → JSON 404
-      ├─ /api
+      ├─ /api                CORS (FRONTEND_URL only; answers preflights) / CrossOrigin (CSRF: 403 cross_origin)
       │   ├─ /health         routers.HealthRoutes — GET /live, GET /ready (public; no session: probes send no cookie)
       │   └─ sm.Handle       session middleware, in a chi Group — loads/creates session, writes cookie, saves on the way out
-      │       ├─ /auth          routers.AuthRoutes             (public: Google OAuth login/callback, logout)
+      │       │              RateLimit "api" (RATE_LIMIT_API, per user or per IP before sign-in)
+      │       ├─ /auth          routers.AuthRoutes             (public: Google OAuth login/callback, logout; RateLimit "auth", per IP)
       │       ├─ /users         routers.UserRoutes             (RequireAuth)
       │       ├─ /providers     routers.ProvidersRoutes        (RequireAuth)
       │       ├─ /accounts      routers.ExternalAccountsRoutes (RequireAuth)
@@ -41,10 +42,26 @@ http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
 ```
 
 `middleware.ClientIP(cfg.TrustedProxies)` replaces `r.RemoteAddr` with the client's IP address,
-without a port, before `Logger` logs it: the connection's address, or the right-most
+without a port, before `Logger` logs it and the rate limits key on it: the connection's address, or the right-most
 `X-Forwarded-For` address that is not a trusted proxy when the connection comes from one
 (`TRUSTED_PROXIES`). Read the client IP from `r.RemoteAddr`, never from the header, and never use
 chi's `middleware.RealIP`: it trusts the header from anyone.
+
+`CORS` and `CrossOrigin` (`middleware/cors.go`) wrap all of `/api`, before routing (chi would
+answer a preflight `405`) and before the sessions (a refused request writes no session). The UI is
+same-origin in every supported setup (embedded, or behind the Vite proxy), so CORS headers only
+matter when the UI is served from its own origin; `CrossOrigin` is `http.CrossOriginProtection`
+trusting `FRONTEND_URL`, and is what stops another site (a sibling subdomain included, which
+`SameSite=Lax` lets the cookie through from) from sending state-changing requests. Its refusal is
+`cross_origin`, not `forbidden`: the UI reads `forbidden` as a linked account to re-link.
+
+`RateLimit` (`middleware/ratelimit.go`) counts requests in fixed one-minute windows in Redis
+(`RedisCounter`, one Lua script per request, sharing the session store's `*redis.Client`), keyed by
+scope and by `UserOrIPKey` or `IPKey`; IPv6 clients are keyed by their `/64`. Over the limit it
+answers `429 too_many_requests` with `Retry-After`; `rate_limited` stays the git provider's limit,
+which the UI explains as such. A Redis error lets the request through (logged). `newRouter`
+applies the API limit right after the sessions, because `UserOrIPKey` reads the session; a route
+group that needs a limit of its own mounts with `r.With(limit)`, as `/auth` does in `main.go`.
 
 The UI build is embedded with `go:embed` from `src/api/webui/dist`, which `make ui-embed` fills from
 `src/ui/dist` (an embed pattern cannot leave the module). Only a committed `.gitkeep` is there
@@ -155,3 +172,12 @@ TEST_DATABASE_URL='postgres://grepdocs:password@postgres:5432/postgres?sslmode=d
 ```
 
 On the host, use `localhost` instead of `postgres`.
+
+`middleware`'s CORS, cross-origin and rate limit tests run on a fake counter; `RedisCounter`'s
+tests (`middleware/ratelimit_test.go`) need a Redis at `TEST_REDIS_ADDR` (`host:port`), and are
+skipped without it locally and fail without it in CI, like the Postgres ones. Each uses keys of its
+own under `ratelimit:test:` and deletes them, so the local Redis is fine:
+
+```sh
+TEST_REDIS_ADDR=redis:6379 make test
+```
