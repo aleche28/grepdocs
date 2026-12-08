@@ -20,6 +20,7 @@ func TestRunUsageErrors(t *testing.T) {
 	}{
 		{[]string{"migarte"}, `unknown command "migarte"`},
 		{[]string{"healthcheck", "--live"}, "healthcheck takes no arguments"},
+		{[]string{"version", "--short"}, "version takes no arguments"},
 		{[]string{"migrate", "versions"}, `unknown migrate command "versions"`},
 		{[]string{"migrate", "version", "now"}, "migrate version takes no arguments"},
 		{[]string{"migrate", "force"}, "migrate force takes one version"},

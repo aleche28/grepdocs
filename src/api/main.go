@@ -54,6 +54,8 @@ func main() {
 }
 
 func serve(ctx context.Context) error {
+	log.Printf("GrepDocs %s", versionString())
+
 	cfg, err := loadConfig()
 	if err != nil {
 		return err
