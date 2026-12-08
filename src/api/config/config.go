@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 
 	"grepdocs/api/secrets"
@@ -22,6 +23,9 @@ import (
 const (
 	defaultRedisAddr   = "localhost:6379"
 	defaultFrontendURL = "http://localhost:5173"
+
+	defaultRateLimitAuth = 30
+	defaultRateLimitAPI  = 300
 )
 
 // Config holds every setting the API reads
@@ -51,6 +55,20 @@ type Config struct {
 	// TrustedProxies are the reverse proxies whose X-Forwarded-For gives the
 	// client's IP address; empty trusts none. Each bare address is a range of one.
 	TrustedProxies []netip.Prefix
+
+	RateLimit RateLimit
+}
+
+// RateLimit is the most requests a client may make in a minute; 0 turns a
+// limit off
+type RateLimit struct {
+	// Auth limits the requests to /api/auth per client IP: no user is known
+	// before sign-in
+	Auth int
+
+	// API limits every request under /api per signed-in user, or per client IP
+	// without a session, so users behind one address do not share a budget
+	API int
 }
 
 // SignIn decides which Google accounts may sign in. An account is allowed when
@@ -109,6 +127,10 @@ func Load(getenv func(string) string) (*Config, error) {
 			AllowedEmails:  optional(l, "ALLOWED_EMAILS", nil, parseEmailList),
 		},
 		TrustedProxies: optional(l, "TRUSTED_PROXIES", nil, parsePrefixList),
+		RateLimit: RateLimit{
+			Auth: optional(l, "RATE_LIMIT_AUTH", defaultRateLimitAuth, parsePerMinute),
+			API:  optional(l, "RATE_LIMIT_API", defaultRateLimitAPI, parsePerMinute),
+		},
 	}
 
 	if err := l.err(); err != nil {
@@ -333,4 +355,14 @@ func parseBool(v string) (bool, error) {
 	default:
 		return false, errors.New("must be true or false")
 	}
+}
+
+// parsePerMinute parses a number of requests per minute, where 0 turns the
+// limit off. The strconv error is not wrapped: it quotes the value.
+func parsePerMinute(v string) (int, error) {
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 {
+		return 0, errors.New("must be a whole number of requests per minute, or 0 to turn the limit off")
+	}
+	return n, nil
 }
