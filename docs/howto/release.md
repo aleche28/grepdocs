@@ -14,10 +14,12 @@ How it works:
    with the PR's changelog section as its notes.
 3. The tag starts the **Image** workflow (`.github/workflows/image.yml`), which builds, scans and
    smoke-tests the image like on any push, then pushes it tagged `X.Y.Z`, `X.Y` and `latest`,
-   signed with cosign and with an SBOM attached. The binary inside reports `X.Y.Z`.
+   signed with cosign and with an SBOM attached. The binary inside reports `X.Y.Z`. Last, it adds a
+   "Container image" section to the GitHub release: the pull command, the digest and the
+   `cosign verify` command.
 
 The GitHub release appears a few minutes before its image: wait for the Image run on the tag to
-finish before announcing a release.
+finish, and the "Container image" section to appear, before announcing a release.
 
 ## Versions
 
@@ -117,19 +119,22 @@ says.
    docker run --rm ghcr.io/<owner>/grepdocs:X.Y.Z version   # grepdocs X.Y.Z (<commit>)
    ```
 
-   The Image run's `push` job summary prints the `cosign verify` command for its digest; the
-   certificate identity is the Image workflow on `refs/tags/vX.Y.Z`.
+   The release's "Container image" section, and the Image run's `push` job summary, give the
+   `cosign verify` command for its digest; the certificate identity is the Image workflow on
+   `refs/tags/vX.Y.Z`.
 
 To change a release's notes after the fact, edit the GitHub release (`gh release edit vX.Y.Z
---notes-file notes.md`). The release PR is regenerated on every push to `main`, so hand edits to it
-survive only if nothing else lands before it is merged.
+--notes-file notes.md`), keeping the "Container image" section and the
+`<!-- image.yml: container image -->` comment above it: re-running the Image workflow's
+`release-notes` job rewrites everything after that comment. The release PR is regenerated on every
+push to `main`, so hand edits to it survive only if nothing else lands before it is merged.
 
 ### The first release
 
 The notes of `0.1.0` start after `bootstrap-sha` in `release-please-config.json`, the commit the
 release workflow landed on, rather than listing the whole development history. Once `v0.1.0` is
-out, replace its GitHub release notes with a short summary of what an operator gets, pointing to
-the self-hosting guide.
+out, replace the generated part of its GitHub release notes with a short summary of what an
+operator gets, pointing to the self-hosting guide, and keep the "Container image" section.
 
 ## Forcing a version
 
@@ -155,4 +160,5 @@ git push origin v0.1.0-rc.1
 ```
 
 It publishes only `0.1.0-rc.1`, with no `0.1` and no `latest`, and `version` prints `0.1.0-rc.1`.
+With no GitHub release for the tag, the `release-notes` job has nothing to edit and says so.
 Delete the image version from the package's settings afterwards if you don't want to keep it.
