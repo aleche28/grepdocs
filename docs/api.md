@@ -99,9 +99,10 @@ server-side copy of the UI routes would drift. Arbitrary URLs are never accepted
 risk).
 
 **`GET /api/auth/google/callback`** verifies `state` (single-use — read once from the session,
-which clears it), exchanges `code`, loads-or-creates the user by Google ID, regenerates the
-session ID (anti-fixation) before storing the user in it, and redirects to `FRONTEND_URL` + the
-stored redirect path (`/` when none was stored). The path is checked again here as a backstop, and
+which clears it), exchanges `code`, checks the account against the sign-in allow list,
+loads-or-creates the user by Google ID, regenerates the session ID (anti-fixation) before storing
+the user in it, and redirects to `FRONTEND_URL` + the stored redirect path (`/` when none was
+stored). The path is checked again here as a backstop, and
 falls back to `/`.
 
 | Query   | Description                                                  |
@@ -122,10 +123,18 @@ lands there.
 | `error=access_denied` | The user cancelled on Google's consent screen.              |
 | `error=invalid_state` | State missing or wrong (expired flow, second tab).          |
 | `error=login_failed`  | Google returned an error, no code, or a bad code.           |
+| `error=not_allowed`   | The account is outside the sign-in allow list.              |
 | `error=server_error`  | Anything else (user info fetch, database, session store).   |
 
 Google's `error` parameter is read before `code`, so a cancel is reported as `access_denied` rather
-than as a missing code. `login` uses the same redirect when it cannot start the flow
+than as a missing code.
+
+**Sign-in allow list.** When `ALLOWED_EMAIL_DOMAINS` or `ALLOWED_EMAILS` is set
+([configuration](configuration.md#who-can-sign-in)), an account signs in only if Google reports its
+email as verified and the email is in `ALLOWED_EMAILS` or its domain is exactly one in
+`ALLOWED_EMAIL_DOMAINS` (case-insensitive; subdomains are not matched). A refused account is
+redirected with `not_allowed` before the user is loaded or created, so no user row is written. With
+both unset, any Google account can sign in. `login` uses the same redirect when it cannot start the flow
 (`error=server_error`).
 
 **`POST /api/auth/logout`** clears the session cookie and its Redis entry. Idempotent: succeeds

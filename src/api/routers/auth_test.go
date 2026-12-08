@@ -51,6 +51,7 @@ func TestLoginErrorURL(t *testing.T) {
 		{name: "invalid state", code: loginErrInvalidState, redirect: "/", want: base + "/login?error=invalid_state"},
 		{name: "login failed", code: loginErrLoginFailed, redirect: "/", want: base + "/login?error=login_failed"},
 		{name: "server error", code: loginErrServerError, redirect: "/", want: base + "/login?error=server_error"},
+		{name: "not allowed", code: loginErrNotAllowed, redirect: "/", want: base + "/login?error=not_allowed"},
 		{
 			name:     "keeps the page the user set out for",
 			code:     loginErrAccessDenied,
@@ -168,6 +169,75 @@ func TestSignInBeforeUserFetch(t *testing.T) {
 			}
 			if exchanges != tc.wantExchanges {
 				t.Errorf("exchanges = %d, want %d", exchanges, tc.wantExchanges)
+			}
+		})
+	}
+}
+
+// TestSignInRefusedByPolicy runs signIn past Google's userinfo endpoint, with
+// fake token and userinfo servers. The handler has no database pool: reaching
+// UpsertUserByGoogleId would panic, so a refused account is shown to fail
+// before any user row could be created.
+func TestSignInRefusedByPolicy(t *testing.T) {
+	policy := SignInPolicy{Domains: []string{"example.com"}, Emails: []string{"ada@gmail.com"}}
+
+	tests := []struct {
+		name     string
+		userInfo string // userinfo response body
+		want     string
+	}{
+		{
+			name:     "domain outside the list",
+			userInfo: `{"id":"1","email":"eve@gmail.com","verified_email":true}`,
+			want:     loginErrNotAllowed,
+		},
+		{
+			name:     "subdomain of an allowed domain",
+			userInfo: `{"id":"1","email":"bob@eu.example.com","verified_email":true}`,
+			want:     loginErrNotAllowed,
+		},
+		{
+			name:     "unverified email in an allowed domain",
+			userInfo: `{"id":"1","email":"bob@example.com","verified_email":false}`,
+			want:     loginErrNotAllowed,
+		},
+		{
+			name:     "verification missing from the response",
+			userInfo: `{"id":"1","email":"ada@gmail.com"}`,
+			want:     loginErrNotAllowed,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			tokenSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"access_token":"at","token_type":"Bearer","expires_in":3600}`))
+			}))
+			defer tokenSrv.Close()
+
+			userInfoSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if got := r.Header.Get("Authorization"); got != "Bearer at" {
+					t.Errorf("userinfo Authorization = %q, want %q", got, "Bearer at")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(tc.userInfo))
+			}))
+			defer userInfoSrv.Close()
+
+			h := &AuthHandler{
+				oauthConfig: &oauth2.Config{
+					ClientID: "id",
+					Endpoint: oauth2.Endpoint{TokenURL: tokenSrv.URL, AuthStyle: oauth2.AuthStyleInParams},
+				},
+				userInfoURL: userInfoSrv.URL,
+				policy:      policy,
+			}
+
+			query := url.Values{"state": {"s1"}, "code": {"c"}}
+			userID, got := h.signIn(context.Background(), query, "s1")
+			if got != tc.want || userID != 0 {
+				t.Errorf("signIn() = (%d, %q), want (0, %q)", userID, got, tc.want)
 			}
 		})
 	}

@@ -22,19 +22,27 @@ import (
 	"grepdocs/api/session"
 )
 
+// googleUserInfoURL is Google's v2 userinfo endpoint
+const googleUserInfoURL = "https://www.googleapis.com/oauth2/v2/userinfo"
+
 type AuthHandler struct {
 	oauthConfig *oauth2.Config
+	userInfoURL string // googleUserInfoURL, or a test server
 	frontendURL string
+	policy      SignInPolicy
 	dbPool      *pgxpool.Pool
 	sessionMgr  *session.SessionManager
 }
 
 // AuthRoutes initializes the authentication routes. frontendURL is the UI
-// origin the callback redirects to, without a trailing slash.
-func AuthRoutes(config *oauth2.Config, frontendURL string, pool *pgxpool.Pool, sm *session.SessionManager) chi.Router {
+// origin the callback redirects to, without a trailing slash; policy decides
+// which Google accounts may sign in.
+func AuthRoutes(config *oauth2.Config, frontendURL string, policy SignInPolicy, pool *pgxpool.Pool, sm *session.SessionManager) chi.Router {
 	h := &AuthHandler{
 		oauthConfig: config,
+		userInfoURL: googleUserInfoURL,
 		frontendURL: frontendURL,
+		policy:      policy,
 		dbPool:      pool,
 		sessionMgr:  sm,
 	}
@@ -55,6 +63,7 @@ const (
 	loginErrAccessDenied = "access_denied" // the user cancelled at Google
 	loginErrInvalidState = "invalid_state" // state missing or wrong (expired flow, second tab)
 	loginErrLoginFailed  = "login_failed"  // Google error, no code, or a bad code
+	loginErrNotAllowed   = "not_allowed"   // the account is outside ALLOWED_EMAIL_DOMAINS / ALLOWED_EMAILS
 	loginErrServerError  = "server_error"  // anything else
 )
 
@@ -141,7 +150,8 @@ func (h *AuthHandler) googleCallback(w http.ResponseWriter, r *http.Request) {
 
 // signIn runs the callback once the session values are read: it checks the
 // state, exchanges the code, and loads or creates the user. It returns the
-// user's ID, or the redirect code to fail with.
+// user's ID, or the redirect code to fail with. An account the sign-in policy
+// refuses fails before the database is touched, so no user row is created.
 func (h *AuthHandler) signIn(ctx context.Context, query url.Values, sessState string) (int64, string) {
 	if sessState == "" || query.Get("state") != sessState {
 		return 0, loginErrInvalidState
@@ -165,10 +175,16 @@ func (h *AuthHandler) signIn(ctx context.Context, query url.Values, sessState st
 		return 0, loginErrLoginFailed
 	}
 
-	userInfo, err := fetchGoogleUserInfo(ctx, token.AccessToken)
+	userInfo, err := fetchGoogleUserInfo(ctx, h.userInfoURL, token.AccessToken)
 	if err != nil {
 		log.Printf("auth: fetching google user: %v", err)
 		return 0, loginErrServerError
+	}
+
+	if !h.policy.Allows(userInfo.Email, userInfo.VerifiedEmail) {
+		// the domain only: the whole address would put personal data in the logs
+		log.Printf("auth: sign-in refused by the allow list (domain %q, verified %v)", emailDomain(userInfo.Email), userInfo.VerifiedEmail)
+		return 0, loginErrNotAllowed
 	}
 
 	q := dal.New(h.dbPool)
@@ -215,9 +231,10 @@ func generateStateToken() (string, error) {
 	return base64.URLEncoding.EncodeToString(b), nil
 }
 
-// fetchGoogleUserInfo fetches user information from Google using the access token
-func fetchGoogleUserInfo(ctx context.Context, accessToken string) (*models.GoogleUserInfo, error) {
-	req, err := http.NewRequestWithContext(ctx, "GET", "https://www.googleapis.com/oauth2/v2/userinfo", nil)
+// fetchGoogleUserInfo fetches user information from Google's userinfo
+// endpoint (googleUserInfoURL in production) using the access token
+func fetchGoogleUserInfo(ctx context.Context, endpoint, accessToken string) (*models.GoogleUserInfo, error) {
+	req, err := http.NewRequestWithContext(ctx, "GET", endpoint, nil)
 	if err != nil {
 		return nil, fmt.Errorf("failed to fetch user data: %w", err)
 	}
