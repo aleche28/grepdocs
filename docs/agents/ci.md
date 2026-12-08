@@ -5,8 +5,9 @@ Moved from `AGENTS.md`. Read it before changing workflows, lint config, or pinne
 Two workflows in `.github/workflows/`, both calling `make` from the repo root (the Makefile does the
 `cd src/api`, so do not set a default `working-directory`):
 
-- `ci.yml` — job `check` (`tidy-check`, `vet`, `build`, `test-race`, with a Postgres service
-  container and `TEST_DATABASE_URL` set for the tests that need it), job `lint`
+- `ci.yml` — job `check` (`tidy-check`, `vet`, `build`, `test-race`, with Postgres and Redis
+  service containers and `TEST_DATABASE_URL` and `TEST_REDIS_ADDR` set for the tests that need
+  them), job `lint`
   (`golangci-lint-action`, which also reports formatting, so `fmt-check` is not run separately,
   then `make openapi-lint`), and job `ui` (`ui-install`, `ui-fmt-check`, `ui-lint`, `ui-test`,
   `ui-build`, which also type-checks).
@@ -47,10 +48,11 @@ Rules worth preserving:
   them: bump a version together with both checksums (take them from the release's checksum file, or
   `shasum -a 256` the archives; sqlc publishes none), and update your local golangci-lint too. Keep
   `SQLC_VERSION` equal to the version in the header of the generated `src/api/dal` files.
-- The Postgres image of the `check` job's service is the one `docker-compose.yml` runs. Dependabot
-  bumps only the compose file, so bump the workflow's tag with it. The Postgres tests fail rather
-  than skip when `CI` is set and `TEST_DATABASE_URL` is not, so a workflow that loses the variable
-  fails instead of silently testing less.
+- The Postgres and Redis images of the `check` job's services are the ones `docker-compose.yml`
+  runs. Dependabot bumps only the compose file, so bump the workflow's tags with it. The Postgres
+  and Redis tests fail rather than skip when `CI` is set and `TEST_DATABASE_URL` or
+  `TEST_REDIS_ADDR` is not, so a workflow that loses a variable fails instead of silently testing
+  less.
 - The `golang` tag of both Dockerfiles should follow the `toolchain` line in `go.mod`. In
   `.devcontainer/Dockerfile` a mismatch is not an error (`GOTOOLCHAIN` stays `auto`, so the newer
   one is downloaded), only slower. The root `Dockerfile` builds in the `golang` image itself, which
