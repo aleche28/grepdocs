@@ -27,9 +27,29 @@ none of the other settings.
 | `FRONTEND_URL`         | no       | `http://localhost:5173` | Origin of the UI that sign-in and account linking redirect back to: scheme and host, no path. A trailing `/` is ignored. When the API serves the UI itself (a binary built after `make ui-embed`, as the release image is), this is the API's own public origin. |
 | `REDIS_ADDR`           | no       | `localhost:6379`        | Redis `host:port` for the session store.                                                                          |
 | `ENV`                  | no       | empty                   | `production`, `development` or empty. `production` marks session cookies `Secure` (HTTPS only) and turns off the Swagger UI at `/api/docs`. Any other value is an error. |
+| `ALLOWED_EMAIL_DOMAINS` | no     | none                    | Comma-separated email domains whose Google accounts may sign in, such as `example.com,example.org`. Matched exactly, ignoring case: a subdomain must be listed itself, and a wildcard is an error. See [below](#who-can-sign-in). |
+| `ALLOWED_EMAILS`       | no       | none                    | Comma-separated email addresses that may sign in, in addition to `ALLOWED_EMAIL_DOMAINS`. See [below](#who-can-sign-in). |
 | `MIGRATE_ON_STARTUP`   | no       | `true`                  | `true` or `false`, in any case. `true` applies pending database migrations at startup, before the API serves requests; several instances starting at once take turns. Set `false` only when migrations are applied another way. Any other value is an error. |
 
 Leading and trailing spaces are removed from every value.
+
+## Who can sign in
+
+With `ALLOWED_EMAIL_DOMAINS` and `ALLOWED_EMAILS` both unset, any Google account that can reach the
+instance can sign in, and every signed-in user can link accounts through your GitHub App. On a
+self-hosted instance, set at least one of them.
+
+When either is set, a Google account signs in only if Google reports its email as verified, and
+either the address is in `ALLOWED_EMAILS` or its domain (the part after `@`) is in
+`ALLOWED_EMAIL_DOMAINS`. Both comparisons ignore case. Domains match exactly: `example.com` does
+not let in `ada@eu.example.com`, so list `eu.example.com` too if you want it. A refused account
+sees a message on the login page, and no user is created for it. The API logs at startup whether
+sign-in is open or restricted.
+
+The list is checked when someone signs in. Removing a domain or an address does not end sessions
+that already exist: those users stay signed in until their session expires (after an hour without
+a request, and at most 12 hours after sign-in). A user who signed in before is not deleted, and
+can sign in again if the list lets them back in.
 
 ## Token encryption key
 

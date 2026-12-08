@@ -69,6 +69,21 @@ func TestLoad(t *testing.T) {
 		{name: "frontend URL", set: map[string]string{"FRONTEND_URL": "https://app.example.com"}, want: func(c *Config) { c.FrontendURL = "https://app.example.com" }},
 		{name: "frontend URL trailing slash trimmed", set: map[string]string{"FRONTEND_URL": "https://app.example.com/"}, want: func(c *Config) { c.FrontendURL = "https://app.example.com" }},
 		{name: "frontend URL with a port", set: map[string]string{"FRONTEND_URL": "http://localhost:3000"}, want: func(c *Config) { c.FrontendURL = "http://localhost:3000" }},
+		{
+			name: "allowed domains lowercased and trimmed",
+			set:  map[string]string{"ALLOWED_EMAIL_DOMAINS": " Example.com , example.ORG "},
+			want: func(c *Config) { c.SignIn.AllowedDomains = []string{"example.com", "example.org"} },
+		},
+		{
+			name: "allowed domains skip empty entries",
+			set:  map[string]string{"ALLOWED_EMAIL_DOMAINS": "example.com,,"},
+			want: func(c *Config) { c.SignIn.AllowedDomains = []string{"example.com"} },
+		},
+		{
+			name: "allowed emails lowercased and trimmed",
+			set:  map[string]string{"ALLOWED_EMAILS": "Ada@Example.com, bob@example.org,"},
+			want: func(c *Config) { c.SignIn.AllowedEmails = []string{"ada@example.com", "bob@example.org"} },
+		},
 	}
 
 	for _, tc := range tests {
@@ -114,6 +129,18 @@ func TestLoadInvalid(t *testing.T) {
 		{"frontend URL with a path", "FRONTEND_URL", "https://example.com/docs", "FRONTEND_URL must be an origin"},
 		{"frontend URL with a query", "FRONTEND_URL", "https://example.com?x=1", "FRONTEND_URL must be an origin"},
 		{"frontend URL with credentials", "FRONTEND_URL", "https://u:p@example.com", "FRONTEND_URL must be an origin"},
+		{"allowed domain with a wildcard", "ALLOWED_EMAIL_DOMAINS", "*.example.com", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed domain with a leading dot", "ALLOWED_EMAIL_DOMAINS", ".example.com", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed domain with a trailing dot", "ALLOWED_EMAIL_DOMAINS", "example.com.", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed domain with an @", "ALLOWED_EMAIL_DOMAINS", "@example.com", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed domain that is an address", "ALLOWED_EMAIL_DOMAINS", "example.com,ada@example.com", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed domains separated by spaces", "ALLOWED_EMAIL_DOMAINS", "example.com example.org", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed domains only commas", "ALLOWED_EMAIL_DOMAINS", ", ,", "ALLOWED_EMAIL_DOMAINS must list email domains"},
+		{"allowed email without @", "ALLOWED_EMAILS", "ada", "ALLOWED_EMAILS must list email addresses"},
+		{"allowed email without domain", "ALLOWED_EMAILS", "ada@", "ALLOWED_EMAILS must list email addresses"},
+		{"allowed email without local part", "ALLOWED_EMAILS", "@example.com", "ALLOWED_EMAILS must list email addresses"},
+		{"allowed email with two @", "ALLOWED_EMAILS", "ada@b@example.com", "ALLOWED_EMAILS must list email addresses"},
+		{"allowed emails only commas", "ALLOWED_EMAILS", ",", "ALLOWED_EMAILS must list email addresses"},
 	}
 
 	for _, tc := range tests {
@@ -145,7 +172,7 @@ func TestLoadReportsEveryError(t *testing.T) {
 			t.Errorf("error does not name %s: %q", name, err)
 		}
 	}
-	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV", "MIGRATE_ON_STARTUP"} {
+	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV", "MIGRATE_ON_STARTUP", "ALLOWED_EMAIL_DOMAINS", "ALLOWED_EMAILS"} {
 		if strings.Contains(err.Error(), optional) {
 			t.Errorf("error names optional %s: %q", optional, err)
 		}
@@ -156,12 +183,14 @@ func TestLoadReportsEveryError(t *testing.T) {
 func TestLoadNeverPrintsValues(t *testing.T) {
 	const secret = "s3cr3t-value"
 	_, err := load(map[string]string{
-		"TOKEN_ENCRYPTION_KEY": secret + "*",
-		"GOOGLE_REDIRECT_URL":  "%zz" + secret,
-		"FRONTEND_URL":         "https://" + secret + ".example.com/path",
-		"REDIS_ADDR":           secret,
-		"ENV":                  secret,
-		"MIGRATE_ON_STARTUP":   secret,
+		"TOKEN_ENCRYPTION_KEY":  secret + "*",
+		"GOOGLE_REDIRECT_URL":   "%zz" + secret,
+		"FRONTEND_URL":          "https://" + secret + ".example.com/path",
+		"REDIS_ADDR":            secret,
+		"ENV":                   secret,
+		"MIGRATE_ON_STARTUP":    secret,
+		"ALLOWED_EMAIL_DOMAINS": "*." + secret,
+		"ALLOWED_EMAILS":        secret,
 	})
 	if err == nil {
 		t.Fatal("Load() error = nil, want an error")

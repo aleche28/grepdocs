@@ -44,6 +44,16 @@ type Config struct {
 
 	Google OAuthClient
 	GitHub GitHubApp
+
+	SignIn SignIn
+}
+
+// SignIn decides which Google accounts may sign in. An account is allowed when
+// its email is in AllowedEmails or its domain is in AllowedDomains; with both
+// empty, any Google account may (open sign-up). Entries are lowercase.
+type SignIn struct {
+	AllowedDomains []string
+	AllowedEmails  []string
 }
 
 // OAuthClient is an OAuth client registered with a provider
@@ -88,6 +98,10 @@ func Load(getenv func(string) string) (*Config, error) {
 				RedirectURL:  required(l, "GITHUB_REDIRECT_URL", parseHTTPURL),
 			},
 			AppSlug: optional(l, "GITHUB_APP_SLUG", "", asIs),
+		},
+		SignIn: SignIn{
+			AllowedDomains: optional(l, "ALLOWED_EMAIL_DOMAINS", nil, parseDomainList),
+			AllowedEmails:  optional(l, "ALLOWED_EMAILS", nil, parseEmailList),
 		},
 	}
 
@@ -236,6 +250,45 @@ func parseKey(v string) ([]byte, error) {
 		return nil, fmt.Errorf("must decode to %d bytes, got %d (%s)", secrets.KeySize, len(key), hint)
 	}
 	return key, nil
+}
+
+// parseDomainList parses a comma-separated list of email domains, lowercased.
+// A domain matches exactly, so a wildcard or a leading dot, which would read as
+// "and its subdomains", is an error rather than an entry that never matches.
+func parseDomainList(v string) ([]string, error) {
+	return parseList(v, func(d string) bool {
+		return !strings.ContainsAny(d, "@* \t") && !strings.HasPrefix(d, ".") && !strings.HasSuffix(d, ".")
+	}, "must list email domains such as example.com, separated by commas: no @ and no wildcards (subdomains are not matched, list each one)")
+}
+
+// parseEmailList parses a comma-separated list of email addresses, lowercased
+func parseEmailList(v string) ([]string, error) {
+	return parseList(v, func(e string) bool {
+		local, domain, ok := strings.Cut(e, "@")
+		return ok && local != "" && domain != "" && !strings.ContainsAny(domain, "@") && !strings.ContainsAny(e, " \t")
+	}, "must list email addresses such as ada@example.com, separated by commas")
+}
+
+// parseList splits v on commas, trims and lowercases each entry and checks it
+// with valid. Empty entries, as a trailing comma leaves, are skipped, but a
+// list with no entry at all is an error: a set allow list must restrict
+// sign-in, never silently fall back to open sign-up.
+func parseList(v string, valid func(string) bool, msg string) ([]string, error) {
+	var entries []string
+	for entry := range strings.SplitSeq(v, ",") {
+		entry = strings.ToLower(strings.TrimSpace(entry))
+		if entry == "" {
+			continue
+		}
+		if !valid(entry) {
+			return nil, errors.New(msg)
+		}
+		entries = append(entries, entry)
+	}
+	if len(entries) == 0 {
+		return nil, errors.New(msg)
+	}
+	return entries, nil
 }
 
 // parseBool accepts true or false in any case. strconv.ParseBool is not used:
