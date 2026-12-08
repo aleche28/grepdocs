@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"maps"
+	"net/netip"
 	"reflect"
 	"strings"
 	"testing"
@@ -84,6 +85,30 @@ func TestLoad(t *testing.T) {
 			set:  map[string]string{"ALLOWED_EMAILS": "Ada@Example.com, bob@example.org,"},
 			want: func(c *Config) { c.SignIn.AllowedEmails = []string{"ada@example.com", "bob@example.org"} },
 		},
+		{
+			name: "trusted proxies: addresses and ranges",
+			set:  map[string]string{"TRUSTED_PROXIES": " 10.0.0.1 , 172.16.0.0/12, ::1,2001:db8::/32,"},
+			want: func(c *Config) {
+				c.TrustedProxies = []netip.Prefix{
+					netip.MustParsePrefix("10.0.0.1/32"),
+					netip.MustParsePrefix("172.16.0.0/12"),
+					netip.MustParsePrefix("::1/128"),
+					netip.MustParsePrefix("2001:db8::/32"),
+				}
+			},
+		},
+		{
+			name: "trusted proxies: ranges masked",
+			set:  map[string]string{"TRUSTED_PROXIES": "10.1.2.3/8"},
+			want: func(c *Config) { c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")} },
+		},
+		{
+			name: "trusted proxies: IPv6 in any case",
+			set:  map[string]string{"TRUSTED_PROXIES": "2001:DB8::1,::FFFF:10.0.0.0/104"},
+			want: func(c *Config) {
+				c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("2001:db8::1/128"), netip.MustParsePrefix("::ffff:10.0.0.0/104")}
+			},
+		},
 	}
 
 	for _, tc := range tests {
@@ -141,6 +166,12 @@ func TestLoadInvalid(t *testing.T) {
 		{"allowed email without local part", "ALLOWED_EMAILS", "@example.com", "ALLOWED_EMAILS must list email addresses"},
 		{"allowed email with two @", "ALLOWED_EMAILS", "ada@b@example.com", "ALLOWED_EMAILS must list email addresses"},
 		{"allowed emails only commas", "ALLOWED_EMAILS", ",", "ALLOWED_EMAILS must list email addresses"},
+		{"trusted proxy not an address", "TRUSTED_PROXIES", "proxy.internal", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
+		{"trusted proxy with a port", "TRUSTED_PROXIES", "10.0.0.1:80", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
+		{"trusted proxy with a zone", "TRUSTED_PROXIES", "fe80::1%eth0", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
+		{"trusted proxy range too long", "TRUSTED_PROXIES", "10.0.0.0/33", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
+		{"trusted proxies separated by spaces", "TRUSTED_PROXIES", "10.0.0.1 10.0.0.2", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
+		{"trusted proxies only commas", "TRUSTED_PROXIES", ",", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
 	}
 
 	for _, tc := range tests {
@@ -172,7 +203,7 @@ func TestLoadReportsEveryError(t *testing.T) {
 			t.Errorf("error does not name %s: %q", name, err)
 		}
 	}
-	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV", "MIGRATE_ON_STARTUP", "ALLOWED_EMAIL_DOMAINS", "ALLOWED_EMAILS"} {
+	for _, optional := range []string{"REDIS_ADDR", "FRONTEND_URL", "GITHUB_APP_SLUG", "ENV", "MIGRATE_ON_STARTUP", "ALLOWED_EMAIL_DOMAINS", "ALLOWED_EMAILS", "TRUSTED_PROXIES"} {
 		if strings.Contains(err.Error(), optional) {
 			t.Errorf("error names optional %s: %q", optional, err)
 		}
@@ -191,6 +222,7 @@ func TestLoadNeverPrintsValues(t *testing.T) {
 		"MIGRATE_ON_STARTUP":    secret,
 		"ALLOWED_EMAIL_DOMAINS": "*." + secret,
 		"ALLOWED_EMAILS":        secret,
+		"TRUSTED_PROXIES":       secret,
 	})
 	if err == nil {
 		t.Fatal("Load() error = nil, want an error")

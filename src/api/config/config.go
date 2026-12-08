@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"net/url"
 	"strings"
 
@@ -46,6 +47,10 @@ type Config struct {
 	GitHub GitHubApp
 
 	SignIn SignIn
+
+	// TrustedProxies are the reverse proxies whose X-Forwarded-For gives the
+	// client's IP address; empty trusts none. Each bare address is a range of one.
+	TrustedProxies []netip.Prefix
 }
 
 // SignIn decides which Google accounts may sign in. An account is allowed when
@@ -103,6 +108,7 @@ func Load(getenv func(string) string) (*Config, error) {
 			AllowedDomains: optional(l, "ALLOWED_EMAIL_DOMAINS", nil, parseDomainList),
 			AllowedEmails:  optional(l, "ALLOWED_EMAILS", nil, parseEmailList),
 		},
+		TrustedProxies: optional(l, "TRUSTED_PROXIES", nil, parsePrefixList),
 	}
 
 	if err := l.err(); err != nil {
@@ -256,39 +262,64 @@ func parseKey(v string) ([]byte, error) {
 // A domain matches exactly, so a wildcard or a leading dot, which would read as
 // "and its subdomains", is an error rather than an entry that never matches.
 func parseDomainList(v string) ([]string, error) {
-	return parseList(v, func(d string) bool {
-		return !strings.ContainsAny(d, "@* \t") && !strings.HasPrefix(d, ".") && !strings.HasSuffix(d, ".")
+	return parseList(v, func(d string) (string, bool) {
+		return d, !strings.ContainsAny(d, "@* \t") && !strings.HasPrefix(d, ".") && !strings.HasSuffix(d, ".")
 	}, "must list email domains such as example.com, separated by commas: no @ and no wildcards (subdomains are not matched, list each one)")
 }
 
 // parseEmailList parses a comma-separated list of email addresses, lowercased
 func parseEmailList(v string) ([]string, error) {
-	return parseList(v, func(e string) bool {
+	return parseList(v, func(e string) (string, bool) {
 		local, domain, ok := strings.Cut(e, "@")
-		return ok && local != "" && domain != "" && !strings.ContainsAny(domain, "@") && !strings.ContainsAny(e, " \t")
+		return e, ok && local != "" && domain != "" && !strings.ContainsAny(domain, "@") && !strings.ContainsAny(e, " \t")
 	}, "must list email addresses such as ada@example.com, separated by commas")
 }
 
-// parseList splits v on commas, trims and lowercases each entry and checks it
-// with valid. Empty entries, as a trailing comma leaves, are skipped, but a
-// list with no entry at all is an error: a set allow list must restrict
-// sign-in, never silently fall back to open sign-up.
-func parseList(v string, valid func(string) bool, msg string) ([]string, error) {
-	var entries []string
+// parsePrefixList parses a comma-separated list of IP addresses and CIDR ranges
+func parsePrefixList(v string) ([]netip.Prefix, error) {
+	return parseList(v, parsePrefix, "must list IP addresses or CIDR ranges such as 10.0.0.1 or 172.16.0.0/12, separated by commas")
+}
+
+// parseList splits v on commas, trims and lowercases each entry and parses it
+// with parse, which reports whether it is valid. Empty entries, as a trailing
+// comma leaves, are skipped, but a list with no entry at all is an error: a
+// set list must never silently mean the same as an unset one (open sign-up,
+// no trusted proxy).
+func parseList[T any](v string, parse func(string) (T, bool), msg string) ([]T, error) {
+	var entries []T
 	for entry := range strings.SplitSeq(v, ",") {
 		entry = strings.ToLower(strings.TrimSpace(entry))
 		if entry == "" {
 			continue
 		}
-		if !valid(entry) {
+		parsed, ok := parse(entry)
+		if !ok {
 			return nil, errors.New(msg)
 		}
-		entries = append(entries, entry)
+		entries = append(entries, parsed)
 	}
 	if len(entries) == 0 {
 		return nil, errors.New(msg)
 	}
 	return entries, nil
+}
+
+// parsePrefix parses a CIDR range, masked (10.1.2.3/8 is 10.0.0.0/8), or an
+// address as a range of one. A zone (fe80::1%eth0) is refused: a range cannot
+// have one.
+func parsePrefix(s string) (netip.Prefix, bool) {
+	if !strings.Contains(s, "/") {
+		addr, err := netip.ParseAddr(s)
+		if err != nil || addr.Zone() != "" {
+			return netip.Prefix{}, false
+		}
+		return netip.PrefixFrom(addr, addr.BitLen()), true
+	}
+	p, err := netip.ParsePrefix(s)
+	if err != nil {
+		return netip.Prefix{}, false
+	}
+	return p.Masked(), true
 }
 
 // parseBool accepts true or false in any case. strconv.ParseBool is not used:

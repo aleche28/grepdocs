@@ -30,6 +30,7 @@ none of the other settings.
 | `ALLOWED_EMAIL_DOMAINS` | no     | none                    | Comma-separated email domains whose Google accounts may sign in, such as `example.com,example.org`. Matched exactly, ignoring case: a subdomain must be listed itself, and a wildcard is an error. See [below](#who-can-sign-in). |
 | `ALLOWED_EMAILS`       | no       | none                    | Comma-separated email addresses that may sign in, in addition to `ALLOWED_EMAIL_DOMAINS`. See [below](#who-can-sign-in). |
 | `MIGRATE_ON_STARTUP`   | no       | `true`                  | `true` or `false`, in any case. `true` applies pending database migrations at startup, before the API serves requests; several instances starting at once take turns. Set `false` only when migrations are applied another way. Any other value is an error. |
+| `TRUSTED_PROXIES`      | no       | none                    | Comma-separated IP addresses and CIDR ranges of the reverse proxies in front of the API, such as `10.0.0.1,172.16.0.0/12`. The client IP is read from `X-Forwarded-For` only on connections from them. See [below](#running-behind-a-reverse-proxy). |
 
 Leading and trailing spaces are removed from every value.
 
@@ -50,6 +51,28 @@ The list is checked when someone signs in. Removing a domain or an address does 
 that already exist: those users stay signed in until their session expires (after an hour without
 a request, and at most 12 hours after sign-in). A user who signed in before is not deleted, and
 can sign in again if the list lets them back in.
+
+## Running behind a reverse proxy
+
+Behind a reverse proxy (nginx, Traefik, Caddy, a cloud load balancer), every connection to the API
+comes from the proxy, so the API needs `X-Forwarded-For` to know the client's IP address, which the
+request log shows. Anyone can set that header, so the API reads it only on connections from an
+address in `TRUSTED_PROXIES`. Unset, the header is always ignored and the
+client is the connection's address, which is right when nothing sits in front of the API.
+
+Set `TRUSTED_PROXIES` to the addresses your proxies connect to the API from: their own addresses
+(not the public address clients reach). With Docker, that is the proxy container's address on the
+network it shares with the API. List it, or that network's range (shown by
+`docker network inspect`). Each proxy must append the address it got the request from to
+`X-Forwarded-For`, as nginx's `$proxy_add_x_forwarded_for` and Traefik and Caddy by default do.
+
+The API walks the header from the right and takes the first address that is not a trusted proxy,
+so with several proxies in a row, list each of them. Addresses left of that one are ignored: a
+client can put anything there. If every address is trusted, the client is the left-most one.
+
+Do not trust a range that clients can connect from, such as `0.0.0.0/0`, unless the API cannot be
+reached except through the proxy: any client could then choose its own IP address. `Forwarded`
+(RFC 7239) and `X-Real-IP` are not read.
 
 ## Token encryption key
 
