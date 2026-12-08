@@ -27,7 +27,7 @@ takes it as a constructor argument. A new setting goes in `config.Config`, `conf
 
 ```
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
-  └─ chi router (newRouter)  middleware.Logger / RequestID / Recoverer; unknown paths → JSON 404
+  └─ chi router (newRouter)  RequestID / ClientIP / Logger / Recoverer; unknown paths → JSON 404
       ├─ /api
       │   ├─ /health         routers.HealthRoutes — GET /live, GET /ready (public; no session: probes send no cookie)
       │   └─ sm.Handle       session middleware, in a chi Group — loads/creates session, writes cookie, saves on the way out
@@ -39,6 +39,12 @@ http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
       │       └─ /docs          routers.DocsRoutes             (public; not mounted in production)
       └─ /*                  webui — the embedded UI build, only when the binary has one; no session
 ```
+
+`middleware.ClientIP(cfg.TrustedProxies)` replaces `r.RemoteAddr` with the client's IP address,
+without a port, before `Logger` logs it: the connection's address, or the right-most
+`X-Forwarded-For` address that is not a trusted proxy when the connection comes from one
+(`TRUSTED_PROXIES`). Read the client IP from `r.RemoteAddr`, never from the header, and never use
+chi's `middleware.RealIP`: it trusts the header from anyone.
 
 The UI build is embedded with `go:embed` from `src/api/webui/dist`, which `make ui-embed` fills from
 `src/ui/dist` (an embed pattern cannot leave the module). Only a committed `.gitkeep` is there

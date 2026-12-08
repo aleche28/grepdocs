@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"syscall"
@@ -23,6 +24,7 @@ import (
 	"grepdocs/api/credentials"
 	"grepdocs/api/database"
 	"grepdocs/api/httpx"
+	apimiddleware "grepdocs/api/middleware"
 	"grepdocs/api/providers"
 	"grepdocs/api/reposync"
 	"grepdocs/api/routers"
@@ -148,6 +150,12 @@ func serve(ctx context.Context) error {
 		log.Printf("Sign-in restricted to %d email domain(s) and %d address(es)", len(signInPolicy.Domains), len(signInPolicy.Emails))
 	}
 
+	if len(cfg.TrustedProxies) == 0 {
+		log.Println("No trusted proxy: X-Forwarded-For is ignored (set TRUSTED_PROXIES when running behind a reverse proxy)")
+	} else {
+		log.Printf("Client IP taken from X-Forwarded-For on connections from %d trusted proxy range(s)", len(cfg.TrustedProxies))
+	}
+
 	var ui http.Handler
 	if build, ok := webui.Embedded(); ok {
 		if ui, err = webui.New(build); err != nil {
@@ -158,6 +166,7 @@ func serve(ctx context.Context) error {
 	}
 
 	r := newRouter(
+		cfg.TrustedProxies,
 		sm.Handle,
 		ui,
 		func(r chi.Router) {
@@ -218,11 +227,14 @@ func serve(ctx context.Context) error {
 // newRouter serves the routes api registers under /api, inside the session middleware, the routes
 // health registers under /api outside it, and the UI build at every other path. With a nil ui, only
 // the API is served (in development, Vite serves the UI). Every unknown path under /api, and every
-// other path without a UI, is a JSON 404, never the UI's HTML page.
-func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router), health func(chi.Router)) *chi.Mux {
+// other path without a UI, is a JSON 404, never the UI's HTML page. The client IP is read from
+// X-Forwarded-For only on connections from trustedProxies.
+func newRouter(trustedProxies []netip.Prefix, sessions func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router), health func(chi.Router)) *chi.Mux {
 	r := chi.NewRouter()
-	r.Use(middleware.Logger)
+	// RequestID and ClientIP before Logger, which logs the request ID and RemoteAddr
 	r.Use(middleware.RequestID)
+	r.Use(apimiddleware.ClientIP(trustedProxies))
+	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
 
 	// set before Route: Mount passes it down to the /api router and the routers mounted in it
