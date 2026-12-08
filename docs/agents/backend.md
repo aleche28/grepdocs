@@ -12,7 +12,10 @@ Startup and commands: `main` hands the arguments to `run` (`cli.go`). With none 
 which applies pending migrations (`database.Migrate`, unless `MIGRATE_ON_STARTUP=false`) before
 building anything else, then serves until a shutdown signal or a server error. `migrate`,
 `migrate version` and `migrate force <v>` check their arguments before reading the environment, and
-read only `DATABASE_URL` (`config.LoadDatabase`); a usage error exits with 2. The migrations are
+read only `DATABASE_URL` (`config.LoadDatabase`); a usage error exits with 2. `healthcheck` reads
+no configuration: it calls `GET /api/health/ready` on `127.0.0.1` at `serverPort` and exits 1 with
+the reason (the dependencies a 503 names, or why the server did not answer) unless it gets a 200.
+It is the image's `HEALTHCHECK`, since distroless has no shell or curl. The migrations are
 embedded with `go:embed` in `database/database.go`, so a new file ships with the next build.
 
 Configuration is read in one place: `main.go` loads `.env` when there is one, then calls
@@ -26,8 +29,8 @@ takes it as a constructor argument. A new setting goes in `config.Config`, `conf
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)
   └─ chi router (newRouter)  middleware.Logger / RequestID / Recoverer; unknown paths → JSON 404
       ├─ /api
-      │   └─ sm.Handle       session middleware — loads/creates session, writes cookie, saves on the way out
-      │       ├─ GET /ping                          (public)
+      │   ├─ /health         routers.HealthRoutes — GET /live, GET /ready (public; no session: probes send no cookie)
+      │   └─ sm.Handle       session middleware, in a chi Group — loads/creates session, writes cookie, saves on the way out
       │       ├─ /auth          routers.AuthRoutes             (public: Google OAuth login/callback, logout)
       │       ├─ /users         routers.UserRoutes             (RequireAuth)
       │       ├─ /providers     routers.ProvidersRoutes        (RequireAuth)

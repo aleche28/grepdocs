@@ -32,6 +32,8 @@ import (
 	"grepdocs/api/webui"
 )
 
+const serverPort = 3000
+
 func main() {
 	// Graceful shutdown on SIGINT/SIGTERM
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -148,27 +150,35 @@ func serve(ctx context.Context) error {
 		log.Println("No UI build embedded: serving the API only (run the UI with `make ui-dev`, or embed it with `make ui-embed`)")
 	}
 
-	r := newRouter(sm.Handle, ui, func(r chi.Router) {
-		r.Get("/ping", func(w http.ResponseWriter, r *http.Request) {
-			_, _ = w.Write([]byte("pong")) // a failed write means the client is gone
-		})
+	r := newRouter(
+		sm.Handle,
+		ui,
+		func(r chi.Router) {
+			r.Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, pool, sm))
+			r.Mount("/users", routers.UserRoutes(pool, sm))
+			r.Mount("/providers", routers.ProvidersRoutes(sm, registry))
+			r.Mount("/accounts", routers.ExternalAccountsRoutes(pool, sm, registry, tokenCipher, credSvc, cfg.FrontendURL))
+			r.Mount("/repositories", routers.RepositoriesRoutes(pool, sm, registry, credSvc, syncPool))
+			r.Mount("/documents", routers.DocumentsRoutes(pool, sm))
 
-		r.Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, pool, sm))
-		r.Mount("/users", routers.UserRoutes(pool, sm))
-		r.Mount("/providers", routers.ProvidersRoutes(sm, registry))
-		r.Mount("/accounts", routers.ExternalAccountsRoutes(pool, sm, registry, tokenCipher, credSvc, cfg.FrontendURL))
-		r.Mount("/repositories", routers.RepositoriesRoutes(pool, sm, registry, credSvc, syncPool))
-		r.Mount("/documents", routers.DocumentsRoutes(pool, sm))
-
-		// Swagger UI for local testing; it calls the API with the browser's session cookie
-		if !cfg.Production {
-			r.Mount("/docs", routers.DocsRoutes())
-		}
-	})
+			// Swagger UI for local testing; it calls the API with the browser's session cookie
+			if !cfg.Production {
+				r.Mount("/docs", routers.DocsRoutes())
+			}
+		},
+		func(r chi.Router) {
+			// 2s: less than a probe's own timeout, so the probe gets the 503 naming what failed
+			// rather than timing out itself
+			r.Mount("/health", routers.HealthRoutes(2*time.Second,
+				routers.Check{Name: "postgres", Ping: pool.Ping},
+				routers.Check{Name: "redis", Ping: rss.Ping},
+			))
+		},
+	)
 
 	// about timeouts: https://blog.cloudflare.com/the-complete-guide-to-golang-net-http-timeouts/#httplistenandserve-is-doing-it-wrong
 	server := &http.Server{
-		Addr:              ":3000",
+		Addr:              fmt.Sprintf(":%d", serverPort),
 		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
@@ -198,11 +208,11 @@ func serve(ctx context.Context) error {
 	return failed
 }
 
-// newRouter serves the routes api registers under /api, inside the session middleware, and the UI
-// build at every other path. With a nil ui, only the API is served (in development, Vite serves the
-// UI). Every unknown path under /api, and every other path without a UI, is a JSON 404, never the
-// UI's HTML page.
-func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router)) *chi.Mux {
+// newRouter serves the routes api registers under /api, inside the session middleware, the routes
+// health registers under /api outside it, and the UI build at every other path. With a nil ui, only
+// the API is served (in development, Vite serves the UI). Every unknown path under /api, and every
+// other path without a UI, is a JSON 404, never the UI's HTML page.
+func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router), health func(chi.Router)) *chi.Mux {
 	r := chi.NewRouter()
 	r.Use(middleware.Logger)
 	r.Use(middleware.RequestID)
@@ -214,10 +224,16 @@ func newRouter(sessions func(http.Handler) http.Handler, ui http.Handler, api fu
 	})
 
 	r.Route("/api", func(r chi.Router) {
+		// no session for the probes: they send no cookie, so each one would write a new session
+		// to Redis, and liveness must not depend on Redis
+		health(r)
 		// only the API has sessions: the UI's files are the same for everyone, and a session
-		// would cost a Redis round trip and a Set-Cookie on each of them
-		r.Use(sessions)
-		api(r)
+		// would cost a Redis round trip and a Set-Cookie on each of them. In a group, because chi
+		// refuses middleware on a router that already has routes (health's).
+		r.Group(func(r chi.Router) {
+			r.Use(sessions)
+			api(r)
+		})
 	})
 
 	if ui != nil {

@@ -83,7 +83,8 @@ make ui-install
 make ui-dev
 ```
 
-Check the server is up: <http://localhost:3000/api/ping> should return `pong`.
+Check the server is up: <http://localhost:3000/api/health/live> should return `live`, and
+<http://localhost:3000/api/health/ready> `{"status":"ready"}` once Postgres and Redis answer.
 
 ### Run the API and the UI together
 

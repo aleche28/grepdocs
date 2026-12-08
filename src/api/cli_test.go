@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
 	"errors"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestRunUsageErrors checks that a command line the binary doesn't understand is a usageError,
@@ -15,6 +19,7 @@ func TestRunUsageErrors(t *testing.T) {
 		want string
 	}{
 		{[]string{"migarte"}, `unknown command "migarte"`},
+		{[]string{"healthcheck", "--live"}, "healthcheck takes no arguments"},
 		{[]string{"migrate", "versions"}, `unknown migrate command "versions"`},
 		{[]string{"migrate", "version", "now"}, "migrate version takes no arguments"},
 		{[]string{"migrate", "force"}, "migrate force takes one version"},
@@ -51,5 +56,87 @@ func TestMigrateActionAcceptsValidArgs(t *testing.T) {
 		if err != nil || action == nil {
 			t.Errorf("migrateAction(%q) = %v, %v; want an action", args, action != nil, err)
 		}
+	}
+}
+
+func TestHealthcheckReady(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"status":"ready"}`))
+	}))
+	t.Cleanup(srv.Close)
+
+	if err := healthcheck(t.Context(), srv.URL); err != nil {
+		t.Errorf("healthcheck = %v, want nil", err)
+	}
+}
+
+func TestHealthcheckSaysWhatFailed(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		want   string
+	}{
+		{
+			name:   "503 names the dependencies",
+			status: http.StatusServiceUnavailable,
+			body:   `{"error":{"code":"service_unavailable","message":"not ready","details":{"failed":["postgres","redis"]}}}`,
+			want:   "not ready: postgres, redis failed",
+		},
+		{
+			name:   "anything else gives status and body",
+			status: http.StatusNotFound,
+			body:   `{"error":{"code":"not_found","message":"not found"}}` + "\n",
+			want:   `not ready: 404 Not Found: {"error":{"code":"not_found","message":"not found"}}`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = w.Write([]byte(tc.body))
+			}))
+			t.Cleanup(srv.Close)
+
+			err := healthcheck(t.Context(), srv.URL)
+			if err == nil || err.Error() != tc.want {
+				t.Errorf("healthcheck = %v, want %q", err, tc.want)
+			}
+		})
+	}
+}
+
+// Nothing listening means no response at all: an error, not a panic on the nil response.
+func TestHealthcheckServerDown(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	url := srv.URL
+	srv.Close()
+
+	err := healthcheck(t.Context(), url)
+	if err == nil || !strings.HasPrefix(err.Error(), "not ready: ") {
+		t.Errorf("healthcheck = %v, want a not ready error", err)
+	}
+}
+
+func TestHealthcheckGivesUpAtTheDeadline(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		<-release
+	}))
+	t.Cleanup(func() {
+		close(release) // before Close, which waits for the handler
+		srv.Close()
+	})
+
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	err := healthcheck(ctx, srv.URL)
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("healthcheck = %v, want a deadline error", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Errorf("gave up after %v, want about 20ms", elapsed)
 	}
 }

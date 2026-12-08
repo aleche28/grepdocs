@@ -149,7 +149,7 @@ func googleCallback(w http.ResponseWriter, r *http.Request) {
 Run the server with
 
 ```bash
-go run main.go
+go run .
 ```
 
 Then in your browser go to `http://localhost:3000/api/auth/google/login`.

@@ -12,7 +12,7 @@ about it" over "here's the corrected file".
 
 ## 1. Security & authorization
 
-- **Auth coverage** — every route under `/api` requires auth except `GET /ping` and the
+- **Auth coverage** — every route under `/api` requires auth except the `/api/health/*` probes and the
   `/api/auth/*` routes (`docs/api.md` Conventions). New routers must be mounted behind
   `middleware.RequireAuth`; handlers must read the caller via `middleware.CurrentUserID(r)`, never
   from the session directly.

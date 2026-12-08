@@ -246,14 +246,15 @@ configuration reference, and upgrade notes. Each operator registers their own Go
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
 Status: **configuration + UI served from the API binary + image + migrations at startup + sign-in
-failures sent to the UI done** —
+failures sent to the UI + health probes done** —
 every setting is read and validated at startup and documented in `docs/configuration.md`; the API
 embeds the UI build and serves it at every path outside `/api`; the root `Dockerfile` builds both
 into one distroless image; the binary applies its embedded migrations when it starts, and has a
 `migrate` command for running them as a separate step; a failed Google sign-in lands on the UI's
-login page with a message instead of a JSON error. Still open in this phase: the readiness
-endpoint (#124), sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting
-(#64), the release workflow (#168, #126) and the self-hosting guide (#169).
+login page with a message instead of a JSON error; liveness and readiness probes under
+`/api/health`, and a `healthcheck` command that the image's `HEALTHCHECK` runs. Still open in this
+phase: sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting (#64), the
+release workflow (#168, #126) and the self-hosting guide (#169).
 
 - **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
   to the UI. Behind a reverse proxy every request comes from the proxy, so the per-IP limit of #64
@@ -264,7 +265,7 @@ endpoint (#124), sign-in restriction (#165), the trusted proxy (#167) with CORS 
   regenerates the session ID before storing the user in it.
 - **One image**: a multi-stage distroless Dockerfile whose API binary serves the UI build,
   so an operator runs one origin on one port and the session cookie stays same-origin. A
-  readiness endpoint checking Postgres and Redis (#124) for compose health checks and Kubernetes
+  readiness endpoint checking Postgres and Redis for compose health checks and Kubernetes
   probes. Serving the UI is **done** — `webui` embeds `src/api/webui/dist` with `go:embed`
   (`make ui-embed` copies the Vite build there; the Dockerfile does the same from a Node
   stage), serves hashed assets as immutable and `index.html` for every other path outside `/api`,
@@ -273,8 +274,12 @@ endpoint (#124), sign-in restriction (#165), the trusted proxy (#167) with CORS 
   `Dockerfile` builds the UI with Node and a static Go binary (`CGO_ENABLED=0`), both on the build
   platform with Go cross-compiling, and runs it on `distroless/static-debian13:nonroot` (pinned by
   digest) with `ENV=production`; `.dockerignore` is an allow list of `src/api` and `src/ui`
-  without `.env` files or local builds. The image has no shell, so its `HEALTHCHECK` waits for
-  #124 (a `healthcheck` subcommand of the binary).
+  without `.env` files or local builds. The health probes are **done** — `GET /api/health/live`
+  checks no dependency (it replaces `/api/ping`), and `GET /api/health/ready` pings Postgres and
+  Redis concurrently and answers within 2s, `200` or `503` naming what failed; both are served
+  outside the session middleware, so a probe writes no session to Redis. The image has no shell,
+  so its `HEALTHCHECK` runs `grepdocs healthcheck`, which calls the readiness probe on the
+  loopback and exits 1 with the reason.
 - **Migrations at startup**: **Done** — `database` embeds the migrations with `go:embed` and
   applies the pending ones when the API starts, before it serves (`MIGRATE_ON_STARTUP`, default
   on), so an image upgrades its own database; a Postgres advisory lock lets instances starting

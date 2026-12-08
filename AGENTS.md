@@ -62,7 +62,8 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
   default dev container has no Docker on purpose; `.devcontainer/docker/` is a privileged opt-in
   variant for image work only (root on the host from inside it: see
   `docs/agents/dev-environment.md`).
-- Health check: <http://localhost:3000/api/ping> returns `pong`.
+- Health check: <http://localhost:3000/api/health/live> returns `live`; `/api/health/ready` also
+  pings Postgres and Redis.
 
 ## Rules most tasks need
 

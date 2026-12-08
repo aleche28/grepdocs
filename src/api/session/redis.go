@@ -86,3 +86,7 @@ func (s *RedisSessionStore) Gc(ctx context.Context, idleExpiration, absoluteExpi
 func (s *RedisSessionStore) NeedsGC() bool {
 	return false
 }
+
+func (s *RedisSessionStore) Ping(ctx context.Context) error {
+	return s.client.Ping(ctx).Err()
+}
