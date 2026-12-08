@@ -38,6 +38,7 @@ func wantDefaults() *Config {
 		RedisAddr:          defaultRedisAddr,
 		FrontendURL:        defaultFrontendURL,
 		TokenEncryptionKey: testKey,
+		RateLimit:          RateLimit{Auth: defaultRateLimitAuth, API: defaultRateLimitAPI},
 		Google: OAuthClient{
 			ClientID:     "google-id",
 			ClientSecret: "google-secret",
@@ -101,6 +102,16 @@ func TestLoad(t *testing.T) {
 			name: "trusted proxies: ranges masked",
 			set:  map[string]string{"TRUSTED_PROXIES": "10.1.2.3/8"},
 			want: func(c *Config) { c.TrustedProxies = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")} },
+		},
+		{
+			name: "rate limits",
+			set:  map[string]string{"RATE_LIMIT_AUTH": " 10 ", "RATE_LIMIT_API": "1200"},
+			want: func(c *Config) { c.RateLimit = RateLimit{Auth: 10, API: 1200} },
+		},
+		{
+			name: "rate limits off",
+			set:  map[string]string{"RATE_LIMIT_AUTH": "0", "RATE_LIMIT_API": "0"},
+			want: func(c *Config) { c.RateLimit = RateLimit{} },
 		},
 		{
 			name: "trusted proxies: IPv6 in any case",
@@ -172,6 +183,10 @@ func TestLoadInvalid(t *testing.T) {
 		{"trusted proxy range too long", "TRUSTED_PROXIES", "10.0.0.0/33", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
 		{"trusted proxies separated by spaces", "TRUSTED_PROXIES", "10.0.0.1 10.0.0.2", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
 		{"trusted proxies only commas", "TRUSTED_PROXIES", ",", "TRUSTED_PROXIES must list IP addresses or CIDR ranges"},
+		{"auth rate limit negative", "RATE_LIMIT_AUTH", "-1", "RATE_LIMIT_AUTH must be a whole number of requests per minute"},
+		{"auth rate limit not a number", "RATE_LIMIT_AUTH", "lots", "RATE_LIMIT_AUTH must be a whole number of requests per minute"},
+		{"API rate limit with a unit", "RATE_LIMIT_API", "300/m", "RATE_LIMIT_API must be a whole number of requests per minute"},
+		{"API rate limit fractional", "RATE_LIMIT_API", "2.5", "RATE_LIMIT_API must be a whole number of requests per minute"},
 	}
 
 	for _, tc := range tests {
@@ -223,6 +238,8 @@ func TestLoadNeverPrintsValues(t *testing.T) {
 		"ALLOWED_EMAIL_DOMAINS": "*." + secret,
 		"ALLOWED_EMAILS":        secret,
 		"TRUSTED_PROXIES":       secret,
+		"RATE_LIMIT_AUTH":       secret,
+		"RATE_LIMIT_API":        "-" + secret,
 	})
 	if err == nil {
 		t.Fatal("Load() error = nil, want an error")

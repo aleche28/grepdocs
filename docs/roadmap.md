@@ -246,20 +246,29 @@ configuration reference, and upgrade notes. Each operator registers their own Go
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
 Status: **configuration + UI served from the API binary + image + migrations at startup + sign-in
-failures sent to the UI + health probes + sign-in restriction done** —
+failures sent to the UI + health probes + sign-in restriction + trusted proxy + CORS and rate
+limiting done** —
 every setting is read and validated at startup and documented in `docs/configuration.md`; the API
 embeds the UI build and serves it at every path outside `/api`; the root `Dockerfile` builds both
 into one distroless image; the binary applies its embedded migrations when it starts, and has a
 `migrate` command for running them as a separate step; a failed Google sign-in lands on the UI's
 login page with a message instead of a JSON error; liveness and readiness probes under
 `/api/health`, and a `healthcheck` command that the image's `HEALTHCHECK` runs; `ALLOWED_EMAIL_DOMAINS`
-and `ALLOWED_EMAILS` restrict who can sign in. Still open in this phase: the trusted proxy (#167)
-with CORS and rate limiting (#64), the release workflow (#168, #126) and the self-hosting guide
-(#169).
+and `ALLOWED_EMAILS` restrict who can sign in; the client IP is read from `X-Forwarded-For` only
+behind a trusted proxy (`TRUSTED_PROXIES`); only `FRONTEND_URL` may call the API from another
+origin, other sites' state-changing requests are refused, and every `/api` request is rate
+limited (`RATE_LIMIT_AUTH`, `RATE_LIMIT_API`). Still open in this phase: the release workflow
+(#168, #126) and the self-hosting guide (#169).
 
-- **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
-  to the UI. Behind a reverse proxy every request comes from the proxy, so the per-IP limit of #64
-  depends on the trusted-proxy setting below. Sign-in failures are **done** — every failure of the
+- **Carried over from Phase 4**: CORS + rate limiting and Google sign-in failures sent back to the
+  UI. CORS + rate limiting is **done** — CORS headers go only to `FRONTEND_URL`, with credentials,
+  and its preflights are answered before routing; `http.CrossOriginProtection` trusting
+  `FRONTEND_URL` refuses a browser's `POST`/`PATCH`/`DELETE` from any other origin
+  (`403 cross_origin`). Requests are counted in Redis in fixed one-minute windows: every `/api`
+  request per signed-in user, or per client IP without a session (`RATE_LIMIT_API`, default 300),
+  and `/api/auth` also per IP (`RATE_LIMIT_AUTH`, default 30), IPv6 by `/64`; over a limit,
+  `429 too_many_requests` with `Retry-After`. A Redis error lets requests through. Sign-in
+  failures are **done** — every failure of the
   Google callback (and of starting the flow) redirects to `FRONTEND_URL/login?error=<code>`
   (`access_denied`, `invalid_state`, `login_failed`, `server_error`), keeping the page the user set
   out for as `redirect`; the login page explains the code in a `Banner`. The callback now
@@ -298,8 +307,10 @@ with CORS and rate limiting (#64), the release workflow (#168, #126) and the sel
   `ALLOWED_EMAIL_DOMAINS`, ignoring case. A refused account lands on `/login?error=not_allowed`
   and no user row is written. Narrowing the list does not end existing sessions (#185), and a
   refused user cannot yet pick another Google account (#186); neither blocks the release.
-- **Trusted reverse proxy** (#167): a setting naming the proxies whose `X-Forwarded-For` the
-  API trusts for the client IP. Nothing reads it today.
+- **Trusted reverse proxy**: a setting naming the proxies whose `X-Forwarded-For` the API trusts
+  for the client IP. **Done** — `TRUSTED_PROXIES` (addresses and CIDR ranges);
+  `middleware.ClientIP` sets `RemoteAddr` to the right-most `X-Forwarded-For` address that is not a
+  trusted proxy, only on connections from one, before the request log and the per-IP rate limits.
 - **Configuration**: every setting read in `main.go`, validated at startup with a clear
   error, and documented in one reference. The env vars are the operator's interface. **Done** —
   `config.Load` is the only reader of the environment and reports every invalid setting at once;

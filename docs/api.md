@@ -53,16 +53,30 @@ improvising a new one.
   | 401    | `not_authenticated` | No valid session                                    |
   | 403    | `forbidden`         | Authenticated, but not the resource owner           |
   | 403    | `app_not_installed` | Provider app not installed for the linked account   |
+  | 403    | `cross_origin`      | A browser sent a `POST`/`PATCH`/`DELETE` (or a CORS preflight) from an origin other than the API's or `FRONTEND_URL` |
   | 404    | `not_found`         | Resource does not exist                             |
   | 409    | `conflict`          | Conflicts with the current state (upstream changed, already tracked, sync already in progress) |
   | 429    | `rate_limited`      | Provider rate limit hit                             |
+  | 429    | `too_many_requests` | The API's own rate limit on this client; retry after `Retry-After` seconds |
   | 500    | `internal`          | Server error                                        |
   | 501    | `not_implemented`   | Provider or feature not implemented yet             |
   | 503    | `service_unavailable` | Temporarily overloaded; retry after `Retry-After` seconds |
 
+  `rate_limited` and `too_many_requests` are both `429` but call for different messages: the first
+  is the git provider's limit (the provider's account, for every user of it), the second this
+  client's request budget on the API.
+
   Endpoints that validate a request body against domain rules (e.g. committing drafts) may need a
   `422`/`validation_failed` pair for "well-formed but semantically invalid" cases — **Proposed**,
   not yet in `httpx`'s code list; add it there first if an endpoint needs it.
+
+- **Cross-origin requests**: Implemented. Only `FRONTEND_URL` may call the API from another
+  origin, with credentials: CORS headers go to that origin alone, and a browser's state-changing
+  request from any other origin is refused (`403 cross_origin`), see `docs/configuration.md`.
+- **Rate limits**: Implemented. Every route under `/api` except `/health` counts against a
+  per-minute budget, per signed-in user or per client IP without a session (`RATE_LIMIT_API`), and
+  `/auth` also against a per-IP one (`RATE_LIMIT_AUTH`). Over it: `429 too_many_requests` with
+  `Retry-After`.
 
 ---
 

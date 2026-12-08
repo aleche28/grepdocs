@@ -17,6 +17,17 @@ info:
     **Errors.** Every error body is the `Error` envelope. HTTP status is the coarse signal;
     `error.code` is the stable, machine-readable discriminator.
 
+    **Rate limits.** Every route except those under `/health` counts against a per-minute budget:
+    per signed-in user, or per client IP without a session (`RATE_LIMIT_API`, default 300). The
+    routes under `/auth` also count against a per-IP budget (`RATE_LIMIT_AUTH`, default 30). A
+    request over either is answered `429` `too_many_requests` with `Retry-After`.
+
+    **Cross-origin requests.** Only `FRONTEND_URL` gets CORS headers, with credentials. A
+    `POST`, `PATCH` or `DELETE` that a browser sends from another origin than the API's own or
+    `FRONTEND_URL`, and a CORS preflight from one, is refused with `403` `cross_origin`, on every
+    route. Requests that carry no `Sec-Fetch-Site` or `Origin` header (not a browser's) are not
+    affected.
+
 servers:
   - url: /api
 
@@ -136,6 +147,8 @@ paths:
           headers:
             Location:
               $ref: "#/components/headers/Location"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /auth/google/callback:
     get:
@@ -181,6 +194,8 @@ paths:
           headers:
             Location:
               $ref: "#/components/headers/Location"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /auth/logout:
     post:
@@ -192,6 +207,8 @@ paths:
       responses:
         "200":
           $ref: "#/components/responses/Message"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -211,6 +228,8 @@ paths:
           $ref: "#/components/responses/NotAuthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -234,6 +253,8 @@ paths:
                   $ref: "#/components/schemas/Provider"
         "401":
           $ref: "#/components/responses/NotAuthenticated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
 
   /accounts:
     get:
@@ -251,6 +272,8 @@ paths:
                   $ref: "#/components/schemas/ExternalAccount"
         "401":
           $ref: "#/components/responses/NotAuthenticated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -273,6 +296,8 @@ paths:
           $ref: "#/components/responses/NotAuthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -315,6 +340,8 @@ paths:
               $ref: "#/components/headers/Location"
         "401":
           $ref: "#/components/responses/NotAuthenticated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "501":
           $ref: "#/components/responses/NotImplemented"
 
@@ -363,6 +390,8 @@ paths:
               $ref: "#/components/headers/Location"
         "401":
           $ref: "#/components/responses/NotAuthenticated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "501":
           $ref: "#/components/responses/NotImplemented"
 
@@ -402,7 +431,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedOrTooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
         "501":
@@ -424,6 +453,8 @@ paths:
                   $ref: "#/components/schemas/Repository"
         "401":
           $ref: "#/components/responses/NotAuthenticated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
     post:
@@ -458,7 +489,7 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedOrTooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
         "501":
@@ -484,6 +515,8 @@ paths:
           $ref: "#/components/responses/NotAuthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
     patch:
@@ -518,7 +551,7 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedOrTooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
         "501":
@@ -536,6 +569,8 @@ paths:
           $ref: "#/components/responses/NotAuthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -567,7 +602,7 @@ paths:
         "409":
           $ref: "#/components/responses/Conflict"
         "429":
-          $ref: "#/components/responses/RateLimited"
+          $ref: "#/components/responses/RateLimitedOrTooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
         "501":
@@ -599,6 +634,8 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
         "503":
@@ -636,6 +673,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "401":
           $ref: "#/components/responses/NotAuthenticated"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -660,6 +699,8 @@ paths:
           $ref: "#/components/responses/NotAuthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -698,6 +739,8 @@ paths:
           $ref: "#/components/responses/NotAuthenticated"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
         "500":
           $ref: "#/components/responses/Internal"
 
@@ -866,16 +909,44 @@ components:
             error:
               code: conflict
               message: repository is already queued or running
-    RateLimited:
-      description: Provider rate limit hit (`rate_limited`).
+    TooManyRequests:
+      description: |
+        This client is over its request budget on the API (`too_many_requests`); retry after
+        `Retry-After` seconds.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/Error"
           example:
             error:
-              code: rate_limited
-              message: Provider rate limit exceeded, try again later
+              code: too_many_requests
+              message: Too many requests
+    RateLimitedOrTooManyRequests:
+      description: |
+        `rate_limited`: the git provider's rate limit was hit; try again later.
+        `too_many_requests`: this client is over its request budget on the API; retry after
+        `Retry-After` seconds, which is set only on this one.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            provider:
+              value:
+                error:
+                  code: rate_limited
+                  message: Provider rate limit exceeded, try again later
+            api:
+              value:
+                error:
+                  code: too_many_requests
+                  message: Too many requests
     Internal:
       description: Server error (`internal`). The message is always generic.
       content:
@@ -939,6 +1010,8 @@ components:
         - not_found
         - conflict
         - rate_limited
+        - too_many_requests
+        - cross_origin
         - internal
         - not_implemented
         - service_unavailable

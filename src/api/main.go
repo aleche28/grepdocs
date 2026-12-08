@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/joho/godotenv"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/google"
 
@@ -90,13 +91,12 @@ func serve(ctx context.Context) error {
 		log.Print("Automatic database migrations at startup are disabled.")
 	}
 
+	// one client, so one connection pool, for the sessions and the rate limits
+	rdb := redis.NewClient(&redis.Options{Addr: cfg.RedisAddr, Protocol: 2})
+	defer func() { _ = rdb.Close() }()
+
 	// TODO: maybe in the future migrate to "github.com/alexedwards/scs/v2" to manage session
-	rss := session.NewRedisSessionStore(
-		cfg.RedisAddr,
-		"",
-		1*time.Hour,
-		12*time.Hour,
-	)
+	rss := session.NewRedisSessionStore(rdb, 1*time.Hour, 12*time.Hour)
 
 	// Credits: https://themsaid.com/building-secure-session-manager-in-go
 	sm := session.NewSessionManager(
@@ -144,17 +144,11 @@ func serve(ctx context.Context) error {
 	}
 
 	signInPolicy := routers.SignInPolicy{Domains: cfg.SignIn.AllowedDomains, Emails: cfg.SignIn.AllowedEmails}
-	if len(signInPolicy.Domains) == 0 && len(signInPolicy.Emails) == 0 {
-		log.Println("Sign-in is open to any Google account (set ALLOWED_EMAIL_DOMAINS or ALLOWED_EMAILS to restrict it)")
-	} else {
-		log.Printf("Sign-in restricted to %d email domain(s) and %d address(es)", len(signInPolicy.Domains), len(signInPolicy.Emails))
-	}
+	logAccessSettings(cfg)
 
-	if len(cfg.TrustedProxies) == 0 {
-		log.Println("No trusted proxy: X-Forwarded-For is ignored (set TRUSTED_PROXIES when running behind a reverse proxy)")
-	} else {
-		log.Printf("Client IP taken from X-Forwarded-For on connections from %d trusted proxy range(s)", len(cfg.TrustedProxies))
-	}
+	counter := apimiddleware.NewRedisCounter(rdb)
+	apiLimit := apimiddleware.RateLimit(counter, "api", cfg.RateLimit.API, time.Minute, apimiddleware.UserOrIPKey(sm))
+	authLimit := apimiddleware.RateLimit(counter, "auth", cfg.RateLimit.Auth, time.Minute, apimiddleware.IPKey)
 
 	var ui http.Handler
 	if build, ok := webui.Embedded(); ok {
@@ -167,10 +161,13 @@ func serve(ctx context.Context) error {
 
 	r := newRouter(
 		cfg.TrustedProxies,
+		cfg.FrontendURL,
 		sm.Handle,
+		apiLimit,
 		ui,
 		func(r chi.Router) {
-			r.Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, signInPolicy, pool, sm))
+			// on top of the API limit: signing in costs a token exchange with Google and a database write
+			r.With(authLimit).Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, signInPolicy, pool, sm))
 			r.Mount("/users", routers.UserRoutes(pool, sm))
 			r.Mount("/providers", routers.ProvidersRoutes(sm, registry))
 			r.Mount("/accounts", routers.ExternalAccountsRoutes(pool, sm, registry, tokenCipher, credSvc, cfg.FrontendURL))
@@ -224,12 +221,14 @@ func serve(ctx context.Context) error {
 	return failed
 }
 
-// newRouter serves the routes api registers under /api, inside the session middleware, the routes
-// health registers under /api outside it, and the UI build at every other path. With a nil ui, only
+// newRouter serves the routes api registers under /api, inside the session middleware and then
+// limit (which may read the session), the routes health registers under /api outside both, and
+// the UI build at every other path. With a nil ui, only
 // the API is served (in development, Vite serves the UI). Every unknown path under /api, and every
 // other path without a UI, is a JSON 404, never the UI's HTML page. The client IP is read from
-// X-Forwarded-For only on connections from trustedProxies.
-func newRouter(trustedProxies []netip.Prefix, sessions func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router), health func(chi.Router)) *chi.Mux {
+// X-Forwarded-For only on connections from trustedProxies. Under /api, a page from another origin
+// than frontendOrigin cannot read responses (CORS) or send state-changing requests (CSRF).
+func newRouter(trustedProxies []netip.Prefix, frontendOrigin string, sessions, limit func(http.Handler) http.Handler, ui http.Handler, api func(chi.Router), health func(chi.Router)) *chi.Mux {
 	r := chi.NewRouter()
 	// RequestID and ClientIP before Logger, which logs the request ID and RemoteAddr
 	r.Use(middleware.RequestID)
@@ -243,6 +242,10 @@ func newRouter(trustedProxies []netip.Prefix, sessions func(http.Handler) http.H
 	})
 
 	r.Route("/api", func(r chi.Router) {
+		// before routing, which would answer a preflight 405; and before the sessions, so a
+		// refused request writes none to Redis. The UI's files need neither: they are public.
+		r.Use(apimiddleware.CORS(frontendOrigin))
+		r.Use(apimiddleware.CrossOrigin(frontendOrigin))
 		// no session for the probes: they send no cookie, so each one would write a new session
 		// to Redis, and liveness must not depend on Redis
 		health(r)
@@ -251,6 +254,7 @@ func newRouter(trustedProxies []netip.Prefix, sessions func(http.Handler) http.H
 		// refuses middleware on a router that already has routes (health's).
 		r.Group(func(r chi.Router) {
 			r.Use(sessions)
+			r.Use(limit)
 			api(r)
 		})
 	})
@@ -259,6 +263,33 @@ func newRouter(trustedProxies []netip.Prefix, sessions func(http.Handler) http.H
 		r.Handle("/*", ui)
 	}
 	return r
+}
+
+// logAccessSettings says at startup who may sign in, where the client IP comes from and how
+// requests are rate limited, so an operator sees what an unset setting means
+func logAccessSettings(cfg *config.Config) {
+	if len(cfg.SignIn.AllowedDomains) == 0 && len(cfg.SignIn.AllowedEmails) == 0 {
+		log.Println("Sign-in is open to any Google account (set ALLOWED_EMAIL_DOMAINS or ALLOWED_EMAILS to restrict it)")
+	} else {
+		log.Printf("Sign-in restricted to %d email domain(s) and %d address(es)", len(cfg.SignIn.AllowedDomains), len(cfg.SignIn.AllowedEmails))
+	}
+
+	if len(cfg.TrustedProxies) == 0 {
+		log.Println("No trusted proxy: X-Forwarded-For is ignored (set TRUSTED_PROXIES when running behind a reverse proxy)")
+	} else {
+		log.Printf("Client IP taken from X-Forwarded-For on connections from %d trusted proxy range(s)", len(cfg.TrustedProxies))
+	}
+
+	logRateLimit("RATE_LIMIT_AUTH", cfg.RateLimit.Auth, "per client IP on /api/auth")
+	logRateLimit("RATE_LIMIT_API", cfg.RateLimit.API, "per user, or per client IP before sign-in, on /api")
+}
+
+func logRateLimit(name string, perMinute int, scope string) {
+	if perMinute == 0 {
+		log.Printf("%s=0: no rate limit %s", name, scope)
+		return
+	}
+	log.Printf("Rate limit: %d requests a minute %s (%s)", perMinute, scope, name)
 }
 
 // loadConfig reads .env when there is one, then the configuration from the
