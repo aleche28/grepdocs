@@ -212,6 +212,7 @@ docs/                  # Requirements, user stories, how-to guides
   startup, the `migrate` command, and fixing a dirty database
 - `docs/howto/use-sqlc.md` — sqlc schema/query generation
 - `docs/howto/remote-dev-container.md` — dev container on a remote machine over SSH
+- `docs/howto/release.md` — cutting a release: the release PR, versions, and the published image
 
 ## Attribution & Credits
 

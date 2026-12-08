@@ -114,7 +114,9 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
 
 ## Conventions
 
-- Conventional commit messages (`feat:`, `fix:`, `chore:`, `refactor:`, `docs:`, `feat!:`).
+- Conventional commit messages (`feat:`, `fix:`, `chore:`, `refactor:`, `docs:`, `feat!:`). They
+  decide the next release's version and changelog (`docs/howto/release.md`): use `!` only for a
+  change an operator or API client must act on. Never edit `CHANGELOG.md` by hand.
 - API paths kebab-case, JSON fields `snake_case`.
 - `last_refreshed_at` is spelled that way everywhere (migration + queries) — not a typo to "fix".
 - `.env` is gitignored and holds real OAuth secrets — never commit, print, or echo it. Never commit
@@ -158,7 +160,9 @@ under `.agents/skills`, never inside `.claude/skills`.
   API and UI changes, acceptance criteria, follow-up issues. Agreed before implementation; check it
   before building the issue it names.
 - `docs/howto/` — Google OAuth setup, GitHub App setup, migrations and the `migrate` command, sqlc usage,
-  running the dev container on a remote machine over SSH.
+  running the dev container on a remote machine over SSH, cutting a release.
+- `CHANGELOG.md` — one section per release, written by release-please from the conventional
+  commits; never edited by hand.
 - `docs/roadmap.md` — phased build-out plan (not dated), interleaving new features with the open
   `tech-debt` issues each phase depends on or exposes. Update it as phases complete or scope shifts.
   Each phase is a GitHub milestone of the same name whose issues are its tasks; user stories are
