@@ -142,9 +142,12 @@ jobs:
         run: |
           # the version and commit the build args set (the exact format is version_test.go's job)
           got=$(docker run --rm grepdocs:ci version)
+          want="grepdocs ${VERSION#v}"
+          # in a variable, not inline: bash fails to match an empty ${REVISION::7} in a quoted pattern
+          short=${REVISION::7}
           case "$got" in
-            "grepdocs ${VERSION#v}"*"${REVISION::7}"*) ;;
-            *) echo "::error::version printed '$got', want ${VERSION#v} ${REVISION::7}"; exit 1 ;;
+            "$want"*"$short"*) ;;
+            *) echo "::error::version printed '$got', want '$want' and commit '$short'"; exit 1 ;;
           esac
 
           key=$(openssl rand -base64 32)
