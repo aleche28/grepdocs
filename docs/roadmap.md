@@ -247,7 +247,7 @@ and GitHub App (`docs/howto/`). The same image later runs the hosted cloud insta
 
 Status: **configuration + UI served from the API binary + image + migrations at startup + sign-in
 failures sent to the UI + health probes + sign-in restriction + trusted proxy + CORS and rate
-limiting done** —
+limiting + image built, scanned and published in CI done** —
 every setting is read and validated at startup and documented in `docs/configuration.md`; the API
 embeds the UI build and serves it at every path outside `/api`; the root `Dockerfile` builds both
 into one distroless image; the binary applies its embedded migrations when it starts, and has a
@@ -257,8 +257,10 @@ login page with a message instead of a JSON error; liveness and readiness probes
 and `ALLOWED_EMAILS` restrict who can sign in; the client IP is read from `X-Forwarded-For` only
 behind a trusted proxy (`TRUSTED_PROXIES`); only `FRONTEND_URL` may call the API from another
 origin, other sites' state-changing requests are refused, and every `/api` request is rate
-limited (`RATE_LIMIT_AUTH`, `RATE_LIMIT_API`). Still open in this phase: the release workflow
-(#168, #126) and the self-hosting guide (#169).
+limited (`RATE_LIMIT_AUTH`, `RATE_LIMIT_API`); every PR builds, scans and starts the image, and
+every push to `main` publishes it to GHCR for amd64 and arm64, signed and with an SBOM (`make image`
+builds it locally). Still open in this phase: the release workflow (#168) and the self-hosting
+guide (#169).
 
 - **Carried over from Phase 4**: CORS + rate limiting and Google sign-in failures sent back to the
   UI. CORS + rate limiting is **done** — CORS headers go only to `FRONTEND_URL`, with credentials,
@@ -315,8 +317,14 @@ limited (`RATE_LIMIT_AUTH`, `RATE_LIMIT_API`). Still open in this phase: the rel
   error, and documented in one reference. The env vars are the operator's interface. **Done** —
   `config.Load` is the only reader of the environment and reports every invalid setting at once;
   `docs/configuration.md` is the reference.
-- **Release workflow** (#168): semver starting at `0.x`; a version tag builds, scans and
-  pushes the image to GHCR (#126), and a changelog is generated from the conventional commits.
+- **Image in CI**: **Done** — `.github/workflows/image.yml` builds the image on every PR, push to
+  `main` and weekly. It scans it with Trivy (failing on fixable HIGH and CRITICAL findings), starts
+  it against Postgres and Redis until its `HEALTHCHECK` passes and it serves the UI, and builds
+  linux/amd64 and linux/arm64. On `main` only, a separate job, the one with write permissions,
+  pushes both platforms to `ghcr.io` tagged `sha-<short>` and `main` with an SBOM and provenance,
+  and signs the digest with cosign (keyless). `make image` builds the same image locally.
+- **Release workflow** (#168): semver starting at `0.x`; a version tag publishes the image from
+  `image.yml` with version tags, and a changelog is generated from the conventional commits.
 - **Self-hosting guide** (#169): `docker-compose.yml` for the app with Postgres and Redis, the
   configuration reference, setting up the Google OAuth client and the GitHub App for one's own
   instance, generating and keeping `TOKEN_ENCRYPTION_KEY`, running behind a reverse proxy, and
