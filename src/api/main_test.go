@@ -3,14 +3,15 @@ package main
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 )
 
-// testRouter builds the router with a stub UI and a session middleware that records each request
-// it wraps.
+// testRouter builds the router with a stub UI, a session middleware that records each request it
+// wraps, and 10.0.0.0/8 as the trusted proxies.
 func testRouter(t *testing.T, withUI bool) (http.Handler, *[]string) {
 	t.Helper()
 	var sessionPaths []string
@@ -33,6 +34,9 @@ func testRouter(t *testing.T, withUI bool) (http.Handler, *[]string) {
 		r.Get("/me", func(w http.ResponseWriter, _ *http.Request) {
 			_, _ = w.Write([]byte("me"))
 		})
+		r.Get("/ip", func(w http.ResponseWriter, r *http.Request) {
+			_, _ = w.Write([]byte(r.RemoteAddr))
+		})
 		// a mounted router, as the real routes are, to check that it gets the JSON 404 too
 		auth := chi.NewRouter()
 		auth.Get("/google/login", func(w http.ResponseWriter, _ *http.Request) {
@@ -51,7 +55,7 @@ func testRouter(t *testing.T, withUI bool) (http.Handler, *[]string) {
 		r.Mount("/health", h)
 	}
 
-	return newRouter(sessions, ui, api, health), &sessionPaths
+	return newRouter([]netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, sessions, ui, api, health), &sessionPaths
 }
 
 func get(h http.Handler, target string) *httptest.ResponseRecorder {
@@ -83,6 +87,30 @@ func TestRouterServesAPIWithSessions(t *testing.T) {
 	}
 	if len(*sessionPaths) != 1 {
 		t.Errorf("session middleware ran for %v, want /api/me", *sessionPaths)
+	}
+}
+
+func TestRouterResolvesClientIP(t *testing.T) {
+	h, _ := testRouter(t, true)
+
+	tests := []struct {
+		name, remote, want string
+	}{
+		{"from the trusted proxy", "10.0.0.1:51000", "198.51.100.1"},
+		{"from anyone else", "192.0.2.1:51000", "192.0.2.1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/ip", nil)
+			req.RemoteAddr = tc.remote
+			req.Header.Set("X-Forwarded-For", "198.51.100.1")
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Body.String() != tc.want {
+				t.Errorf("RemoteAddr = %q, want %q", rec.Body.String(), tc.want)
+			}
+		})
 	}
 }
 
