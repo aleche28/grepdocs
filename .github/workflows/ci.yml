@@ -22,7 +22,7 @@ jobs:
     services:
       # for the tests that need Postgres (TEST_DATABASE_URL below); each creates its own database
       postgres:
-        # the image docker-compose.yml runs: bump the two together
+        # the image docker-compose.yml runs: bump it with that file and image.yml
         image: postgres:18.7-trixie
         env:
           POSTGRES_PASSWORD: postgres # a throwaway container, reachable only from this job
@@ -35,7 +35,7 @@ jobs:
           --health-retries 10
       # for the rate limit counter tests (TEST_REDIS_ADDR below); each uses keys of its own
       redis:
-        # the image docker-compose.yml runs: bump the two together
+        # the image docker-compose.yml runs: bump it with that file and image.yml
         image: redis:8.6-alpine
         ports:
           - 6379:6379
