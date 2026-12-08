@@ -53,3 +53,14 @@ ENV ENV=production
 # the API listens on :3000 (main.go)
 EXPOSE 3000
 ENTRYPOINT ["/grepdocs"]
+
+# Readiness, for Compose's `depends_on: condition: service_healthy` and `docker ps`; Kubernetes
+# ignores HEALTHCHECK and probes /api/health/live and /api/health/ready itself. Exec form: the
+# image has no shell, and `healthcheck` already exits 1 with the reason when the API is not ready.
+# - start-period 60s, start-interval 2s: checks every 2s while the API starts (and migrates),
+#   without counting failures; the first success ends the start period
+# - interval 30s, retries 3: then every 30s, unhealthy after 3 failures in a row (about 1.5 min)
+# - timeout 5s: longer than the command's own 3s, itself longer than the readiness check's 2s,
+#   so the reason always comes from the innermost timeout
+HEALTHCHECK --start-period=60s --start-interval=2s --interval=30s --timeout=5s --retries=3 \
+    CMD ["/grepdocs", "healthcheck"]
