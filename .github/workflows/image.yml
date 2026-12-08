@@ -2,7 +2,8 @@ name: Image
 
 # The release image (root Dockerfile): built, scanned and smoke-tested on every PR, push to main and
 # release tag, then pushed to GHCR from main and release tags only, signed and with an SBOM
-# attached. release.yml creates the tags. See docs/agents/ci.md.
+# attached, and on a release tag added to the GitHub release's notes. release.yml creates the tags.
+# See docs/agents/ci.md.
 
 on:
   push:
@@ -212,6 +213,8 @@ jobs:
       contents: read
       packages: write # push to ghcr.io
       id-token: write # keyless cosign signing
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -266,3 +269,59 @@ jobs:
             echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # On a release tag, adds the image to the GitHub release that release.yml created with the tag:
+  # how to pull it, its digest and how to verify its signature. The only job that can write
+  # contents, and it runs only for a tag.
+  release-notes:
+    name: release notes
+    needs: push
+    if: ${{ github.ref_type == 'tag' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write # edit the release's notes
+    steps:
+      - name: add the image to the release notes
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ needs.push.outputs.digest }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          # a pre-release tag pushed by hand has no GitHub release: nothing to add to
+          if ! notes=$(gh release view "$TAG" --json body --jq .body 2>err.txt); then
+            grep -q 'release not found' err.txt || { cat err.txt; exit 1; }
+            echo "No GitHub release for ${TAG}: the image is published, the notes are left alone."
+            exit 0
+          fi
+
+          image="${IMAGE,,}"
+          marker='<!-- image.yml: container image -->'
+          section=$(cat <<EOT
+          ${marker}
+          ## Container image
+
+          [\`${image}:${TAG#v}\`](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/pkgs/container/${GITHUB_REPOSITORY#*/}) for ${PLATFORMS//,/ and }, signed with cosign, with an SBOM and provenance attached.
+
+          \`\`\`bash
+          docker pull ${image}:${TAG#v}
+          \`\`\`
+
+          Digest: \`${DIGEST}\`
+
+          Verify the signature:
+
+          \`\`\`bash
+          cosign verify ${image}@${DIGEST} \\
+            --certificate-identity '${GITHUB_SERVER_URL}/${WORKFLOW_REF}' \\
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com
+          \`\`\`
+          EOT
+          )
+          # everything before an earlier run's section, so a re-run replaces it instead of adding one;
+          # $(...) drops the trailing newlines, which would pile up otherwise
+          notes=$(printf '%s' "${notes%%"$marker"*}")
+          printf '%s\n\n%s\n' "$notes" "$section" > notes.md
+          gh release edit "$TAG" --notes-file notes.md

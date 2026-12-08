@@ -21,7 +21,9 @@ the Docker actions and `release.yml` uses release-please:
   cache, pushes them to `ghcr.io/<owner>/grepdocs` with an SBOM and provenance attached, and signs
   the pushed digest with cosign (keyless). A push to `main` is tagged `sha-<short>` and `main`; a
   release tag `vX.Y.Z` is tagged `X.Y.Z`, `X.Y` and `latest`, and a pre-release `vX.Y.Z-rc.N` only
-  `X.Y.Z-rc.N`. `make image` builds the same image locally, for the current platform only.
+  `X.Y.Z-rc.N`. On a release tag, job `release-notes` then adds a "Container image" section to the
+  tag's GitHub release: the pull command, the digest and the `cosign verify` command. `make image`
+  builds the same image locally, for the current platform only.
 - `release.yml` — release-please, on every push to `main`. It keeps one release PR open with the
   next version and its `CHANGELOG.md` section, computed from the conventional commits since the
   last release; merging it tags `vX.Y.Z` and creates the GitHub release, and the tag starts
@@ -31,7 +33,12 @@ Image workflow rules:
 
 - Only the `push` job has `packages: write` and `id-token: write`, and it runs only on a push to
   `main` or of a `v*` tag: a PR, including one from a fork, never pushes or signs. Keep any new
-  step that needs a write permission in that job.
+  step that needs a write permission in that job. The one exception is `release-notes`, which has
+  `contents: write` to edit the release and runs only on a tag, after `push`: in its own job, so
+  the `push` job never gets write access to the repository.
+- `release-notes` gets the digest from the `push` job's output. It finds its section again by the
+  `<!-- image.yml: container image -->` marker, so a re-run replaces it rather than adding a second
+  one, and it leaves a tag without a GitHub release (a pre-release pushed by hand) alone.
 - The binary reports its build (`grepdocs version`, and the first line of the startup log) from
   the `VERSION` and `REVISION` build args, which the Dockerfile links in with `-X main.version` and
   `-X main.revision` (`src/api/version.go`). The workflow's `VERSION` and `REVISION` env set them:
