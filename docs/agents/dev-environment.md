@@ -7,6 +7,9 @@ Makefile caveats:
 - `make fmt` rewrites files; `make fmt-check` and `make tidy-check` only print a diff and fail.
 - The `ui-*` targets need `node_modules`, and so does `make ci` (it runs `ui-ci`): run
   `make ui-install` once, and again after `package-lock.json` changes. Only CI installs on its own.
+- `make image` builds the release image (`IMAGE`, default `grepdocs:dev`) and needs Docker: run it
+  on the host or in the Docker variant of the dev container; in the default one it stops with that
+  message. `make ci` does not build the image; `image.yml` does in CI.
 - `make run` applies pending migrations before it serves (unless `MIGRATE_ON_STARTUP=false`), so
   `make migrate-up` is optional. After `make migrate-down`, the next `make run` re-applies them.
 - `make migrate-*` parses `DATABASE_URL` out of `src/api/.env` with `sed` and requires the

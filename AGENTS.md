@@ -35,6 +35,7 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
 | Create `.env`          | `make env`                           |
 | Run the API (`:3000`)  | `make run`                           |
 | Build                  | `make build`                         |
+| Build the image        | `make image` (needs Docker)          |
 | Run tests              | `make test`                          |
 | Tests + race detector  | `make test-race`                     |
 | Format / vet           | `make fmt` / `make vet`              |
