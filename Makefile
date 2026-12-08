@@ -14,12 +14,15 @@ WEBUI_DIST  := $(GO_DIR)/webui/dist
 VACUUM_VERSION := v$(shell sed -n 's/^ARG VACUUM_VERSION=//p' .devcontainer/Dockerfile)
 VACUUM         ?= go run github.com/daveshanley/vacuum@$(VACUUM_VERSION)
 
+# Tag of the image `make image` builds (override: make image IMAGE=grepdocs:test)
+IMAGE ?= grepdocs:dev
+
 # The migration CLI needs a postgres:// URL, so it cannot consume the pgx
 # keyword/value format. Extract DATABASE_URL from the env file (overridable on
 # the command line, e.g. `make migrate-up DATABASE_URL=...`).
 DATABASE_URL ?= $(shell sed -n 's/^[[:space:]]*DATABASE_URL[[:space:]]*=[[:space:]]*"\{0,1\}\([^"]*\)"\{0,1\}[[:space:]]*$$/\1/p' $(ENV_FILE))
 
-.PHONY: help infra-up infra-down not-in-dev-container env run build test test-race fmt fmt-check vet tidy tidy-check lint openapi-lint vuln ci sqlc-generate migrate-up migrate-down migrate-new \
+.PHONY: help infra-up infra-down not-in-dev-container env run build image test test-race fmt fmt-check vet tidy tidy-check lint openapi-lint vuln ci sqlc-generate migrate-up migrate-down migrate-new \
 	ui-install ui-dev ui-build ui-embed ui-embed-clean ui-test ui-typecheck ui-lint ui-fmt ui-fmt-check ui-audit ui-ci
 
 help:
@@ -29,6 +32,7 @@ help:
 	@echo "  env             Create $(ENV_FILE) from $(ENV_EXAMPLE) if missing"
 	@echo "  run             Run the API server (go run .)"
 	@echo "  build           Build the API module"
+	@echo "  image           Build the release image from the root Dockerfile (needs Docker)"
 	@echo "  test            Run the test suite (go test ./...)"
 	@echo "  test-race       Run the test suite with the race detector"
 	@echo "  fmt             Go format (rewrites files)"
@@ -79,6 +83,15 @@ run:
 
 build:
 	cd $(GO_DIR) && go build
+
+# The release image for this machine's platform, as CI builds it (.github/workflows/image.yml). Needs
+# Docker: on the host, or in the dev container's Docker variant (.devcontainer/docker/).
+image:
+	@command -v docker >/dev/null 2>&1 || { \
+		echo "make image needs Docker: run it on the host or in the Docker dev container (.devcontainer/docker/)." >&2; \
+		exit 1; \
+	}
+	docker build -t $(IMAGE) .
 
 test:
 	cd $(GO_DIR) && go test ./...
