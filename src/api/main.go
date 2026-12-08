@@ -141,6 +141,13 @@ func serve(ctx context.Context) error {
 		}()
 	}
 
+	signInPolicy := routers.SignInPolicy{Domains: cfg.SignIn.AllowedDomains, Emails: cfg.SignIn.AllowedEmails}
+	if len(signInPolicy.Domains) == 0 && len(signInPolicy.Emails) == 0 {
+		log.Println("Sign-in is open to any Google account (set ALLOWED_EMAIL_DOMAINS or ALLOWED_EMAILS to restrict it)")
+	} else {
+		log.Printf("Sign-in restricted to %d email domain(s) and %d address(es)", len(signInPolicy.Domains), len(signInPolicy.Emails))
+	}
+
 	var ui http.Handler
 	if build, ok := webui.Embedded(); ok {
 		if ui, err = webui.New(build); err != nil {
@@ -154,7 +161,7 @@ func serve(ctx context.Context) error {
 		sm.Handle,
 		ui,
 		func(r chi.Router) {
-			r.Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, pool, sm))
+			r.Mount("/auth", routers.AuthRoutes(googleLoginConfig, cfg.FrontendURL, signInPolicy, pool, sm))
 			r.Mount("/users", routers.UserRoutes(pool, sm))
 			r.Mount("/providers", routers.ProvidersRoutes(sm, registry))
 			r.Mount("/accounts", routers.ExternalAccountsRoutes(pool, sm, registry, tokenCipher, credSvc, cfg.FrontendURL))

@@ -143,9 +143,10 @@ paths:
       operationId: googleCallback
       summary: Google OAuth callback
       description: |
-        Called by Google, not by clients. Verifies the state token, exchanges the code, upserts
-        the user, regenerates the session ID, and redirects to `FRONTEND_URL` + the path stored
-        at login (`/` by default).
+        Called by Google, not by clients. Verifies the state token, exchanges the code, checks
+        the account against the sign-in allow list (`ALLOWED_EMAIL_DOMAINS`, `ALLOWED_EMAILS`),
+        upserts the user, regenerates the session ID, and redirects to `FRONTEND_URL` + the path
+        stored at login (`/` by default).
 
         Every failure redirects to `FRONTEND_URL/login` instead, with an `error` code below and,
         when the sign-in started from another page, that page as `redirect`, so signing in again
@@ -157,6 +158,7 @@ paths:
         | `error=access_denied` | The user cancelled on Google's consent screen.      |
         | `error=invalid_state` | State missing or wrong (expired flow, second tab).  |
         | `error=login_failed`  | Google returned an error, no code, or a bad code.   |
+        | `error=not_allowed`   | The account is outside the sign-in allow list.      |
         | `error=server_error`  | Anything else.                                      |
       security: []
       parameters:

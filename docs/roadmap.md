@@ -246,15 +246,16 @@ configuration reference, and upgrade notes. Each operator registers their own Go
 and GitHub App (`docs/howto/`). The same image later runs the hosted cloud instance.
 
 Status: **configuration + UI served from the API binary + image + migrations at startup + sign-in
-failures sent to the UI + health probes done** —
+failures sent to the UI + health probes + sign-in restriction done** —
 every setting is read and validated at startup and documented in `docs/configuration.md`; the API
 embeds the UI build and serves it at every path outside `/api`; the root `Dockerfile` builds both
 into one distroless image; the binary applies its embedded migrations when it starts, and has a
 `migrate` command for running them as a separate step; a failed Google sign-in lands on the UI's
 login page with a message instead of a JSON error; liveness and readiness probes under
-`/api/health`, and a `healthcheck` command that the image's `HEALTHCHECK` runs. Still open in this
-phase: sign-in restriction (#165), the trusted proxy (#167) with CORS and rate limiting (#64), the
-release workflow (#168, #126) and the self-hosting guide (#169).
+`/api/health`, and a `healthcheck` command that the image's `HEALTHCHECK` runs; `ALLOWED_EMAIL_DOMAINS`
+and `ALLOWED_EMAILS` restrict who can sign in. Still open in this phase: the trusted proxy (#167)
+with CORS and rate limiting (#64), the release workflow (#168, #126) and the self-hosting guide
+(#169).
 
 - **Carried over from Phase 4**: CORS + rate limiting (#64) and Google sign-in failures sent back
   to the UI. Behind a reverse proxy every request comes from the proxy, so the per-IP limit of #64
@@ -288,9 +289,15 @@ release workflow (#168, #126) and the self-hosting guide (#169).
   and `migrate force <v>` clears a dirty one; they read only `DATABASE_URL`. Tested against
   Postgres in CI. Migrations stay forward-only and never edited
   (`docs/howto/database-migrations.md`).
-- **Restrict who can sign in** (#165): allowed email domains and/or addresses. Without it,
+- **Restrict who can sign in**: allowed email domains and/or addresses. Without it,
   anyone with a Google account who can reach an instance can sign in and use the operator's GitHub
-  App. Empty means open sign-up, which is what the cloud instance will use.
+  App. Empty means open sign-up, which is what the cloud instance will use. **Done** —
+  `ALLOWED_EMAIL_DOMAINS` and `ALLOWED_EMAILS` (comma-separated; a wildcard or an empty list is a
+  startup error) are checked in the Google callback before the user is loaded or created: the
+  email must be verified and in `ALLOWED_EMAILS`, or its domain exactly one of
+  `ALLOWED_EMAIL_DOMAINS`, ignoring case. A refused account lands on `/login?error=not_allowed`
+  and no user row is written. Narrowing the list does not end existing sessions (#185), and a
+  refused user cannot yet pick another Google account (#186); neither blocks the release.
 - **Trusted reverse proxy** (#167): a setting naming the proxies whose `X-Forwarded-For` the
   API trusts for the client IP. Nothing reads it today.
 - **Configuration**: every setting read in `main.go`, validated at startup with a clear

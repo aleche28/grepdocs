@@ -80,7 +80,11 @@ export function googleLoginUrl(redirect: string): string {
 // fails. They mirror the constants in src/api/routers/auth.go (listed in
 // docs/api.md → Auth): add a code to both in one change.
 export type LoginErrorCode =
-  'access_denied' | 'invalid_state' | 'login_failed' | 'server_error'
+  | 'access_denied'
+  | 'invalid_state'
+  | 'login_failed'
+  | 'not_allowed'
+  | 'server_error'
 
 // A record rather than an array, so the compiler rejects a code missing from
 // either the type or the list.
@@ -88,6 +92,7 @@ const loginErrorCodes: Record<LoginErrorCode, true> = {
   access_denied: true,
   invalid_state: true,
   login_failed: true,
+  not_allowed: true,
   server_error: true,
 }
 
