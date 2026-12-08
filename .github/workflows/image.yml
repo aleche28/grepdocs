@@ -1,0 +1,233 @@
+name: Image
+
+# The release image (root Dockerfile): built, scanned and smoke-tested on every PR and push to main,
+# then pushed to GHCR from main only, signed and with an SBOM attached. See docs/agents/ci.md.
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  # new vulnerabilities are published without any change to this repository
+  schedule:
+    - cron: "0 6 * * 1" # Mondays 06:00 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # only cancel on PR updates; pushes on main queue up, so an older run never overwrites :main last
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+  PLATFORMS: linux/amd64,linux/arm64
+
+jobs:
+  build:
+    name: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      tags: ${{ steps.meta.outputs.tags }}
+      labels: ${{ steps.meta.outputs.labels }}
+      annotations: ${{ steps.meta.outputs.annotations }}
+    services:
+      # for the smoke test: the image applies its migrations and pings both at startup
+      postgres:
+        # the image docker-compose.yml runs: bump it with that file and ci.yml
+        image: postgres:18.7-trixie
+        env:
+          POSTGRES_PASSWORD: postgres # a throwaway container, reachable only from this job
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+      redis:
+        # the image docker-compose.yml runs: bump it with that file and ci.yml
+        image: redis:8.6-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # tags, OCI labels and annotations, computed once and handed to the push job
+      - name: metadata
+        id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        env:
+          # GHCR reads the source and description from the index of a multi-platform image
+          DOCKER_METADATA_ANNOTATIONS_LEVELS: manifest,index
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=sha
+            type=raw,value=main,enable={{is_default_branch}}
+          labels: |
+            org.opencontainers.image.licenses=MIT
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      # the runner's platform only, loaded into Docker for the scan and the smoke test
+      - name: build
+        id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: grepdocs:ci
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      # fixable HIGH/CRITICAL only, like govulncheck's reachable-only report: a finding with no fix
+      # would fail every build with nothing to do about it. Accept one in .trivyignore (docs/agents/ci.md).
+      - name: scan
+        id: scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: grepdocs:ci
+          scanners: vuln,secret
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table
+          output: trivy.txt
+          hide-progress: true
+      - name: scan report
+        if: ${{ !cancelled() && steps.scan.outcome != 'skipped' }}
+        run: |
+          test -f trivy.txt || { echo "Trivy wrote no report: see the scan step"; exit 0; }
+          cat trivy.txt
+          {
+            echo "### Image scan (Trivy: fixable HIGH and CRITICAL)"
+            echo '```'
+            cat trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      # Starts the image as an operator would, against the service containers, with throwaway
+      # settings: config validation, migrations at startup, the HEALTHCHECK command, the embedded UI
+      # and the API's JSON 404 all have to work in the real distroless image. Runs after a failed
+      # scan too, so a PR sees every problem in one run.
+      - name: smoke test
+        id: smoke
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: |
+          key=$(openssl rand -base64 32)
+          echo "::add-mask::$key"
+          docker run -d --name grepdocs --network host \
+            -e DATABASE_URL='postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable' \
+            -e REDIS_ADDR=localhost:6379 \
+            -e TOKEN_ENCRYPTION_KEY="$key" \
+            -e GOOGLE_CLIENT_ID=smoke-test \
+            -e GOOGLE_CLIENT_SECRET=smoke-test \
+            -e GOOGLE_REDIRECT_URL=http://localhost:3000/api/auth/google/callback \
+            -e GITHUB_CLIENT_ID=smoke-test \
+            -e GITHUB_CLIENT_SECRET=smoke-test \
+            -e GITHUB_REDIRECT_URL=http://localhost:3000/api/accounts/github/callback \
+            -e FRONTEND_URL=http://localhost:3000 \
+            grepdocs:ci
+
+          # the image's own HEALTHCHECK (`grepdocs healthcheck`) checks every 2s while it starts
+          status=starting
+          for _ in $(seq 60); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' grepdocs)
+            [ "$status" = healthy ] && break
+            [ "$(docker inspect -f '{{.State.Running}}' grepdocs)" = true ] || { echo "::error::the container exited"; exit 1; }
+            sleep 2
+          done
+          [ "$status" = healthy ] || { echo "::error::not healthy after 120s ($status)"; exit 1; }
+
+          curl -fsS http://localhost:3000/api/health/ready; echo
+          curl -fsS -o index.html http://localhost:3000/
+          grep -q '<div id="root">' index.html || { echo "::error::/ did not serve the embedded UI"; exit 1; }
+          code=$(curl -sS -o body.json -w '%{http_code}' http://localhost:3000/api/no-such-route)
+          [ "$code" = 404 ] && grep -q '"not_found"' body.json \
+            || { echo "::error::unknown /api path answered $code: $(cat body.json)"; exit 1; }
+      - name: container logs
+        if: ${{ !cancelled() && steps.smoke.outcome == 'failure' }}
+        run: docker logs grepdocs || true
+      # every platform the push job publishes, so a PR catches a break on any of them; the amd64
+      # layers come from the build above, and the cache hands all of them to the push job
+      - name: build all platforms
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ env.PLATFORMS }}
+          push: false
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # The only job that can write packages or request an OIDC token, and only on a push to main.
+  push:
+    name: push
+    needs: build
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # keyless cosign signing
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      # the layers the build job scanned and tested, from the cache; SBOM and provenance attached
+      - name: push
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: ${{ env.PLATFORMS }}
+          push: true
+          tags: ${{ needs.build.outputs.tags }}
+          labels: ${{ needs.build.outputs.labels }}
+          annotations: ${{ needs.build.outputs.annotations }}
+          cache-from: type=gha
+          sbom: true
+          provenance: mode=max
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      # by digest, never by tag: a tag can move between the push and the signature
+      - name: sign
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: cosign sign --yes "${IMAGE,,}@${DIGEST}"
+      - name: summary
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TAGS: ${{ needs.build.outputs.tags }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          image="${IMAGE,,}"
+          {
+            echo "### Pushed \`${image}@${DIGEST}\`"
+            echo
+            echo "Tags:"
+            echo '```'
+            echo "$TAGS"
+            echo '```'
+            echo "Verify the signature:"
+            echo '```'
+            echo "cosign verify ${image}@${DIGEST} \\"
+            echo "  --certificate-identity '${GITHUB_SERVER_URL}/${WORKFLOW_REF}' \\"
+            echo "  --certificate-oidc-issuer https://token.actions.githubusercontent.com"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

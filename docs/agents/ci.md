@@ -2,8 +2,9 @@
 
 Moved from `AGENTS.md`. Read it before changing workflows, lint config, or pinned tool versions.
 
-Two workflows in `.github/workflows/`, both calling `make` from the repo root (the Makefile does the
-`cd src/api`, so do not set a default `working-directory`):
+Three workflows in `.github/workflows/`. `ci.yml` and `security.yml` call `make` from the repo root
+(the Makefile does the `cd src/api`, so do not set a default `working-directory`); `image.yml` uses
+the Docker actions:
 
 - `ci.yml` — job `check` (`tidy-check`, `vet`, `build`, `test-race`, with Postgres and Redis
   service containers and `TEST_DATABASE_URL` and `TEST_REDIS_ADDR` set for the tests that need
@@ -13,6 +14,39 @@ Two workflows in `.github/workflows/`, both calling `make` from the repo root (t
   `ui-build`, which also type-checks).
 - `security.yml` — `make vuln` (govulncheck) and `make ui-audit` (`npm audit`) on PRs, pushes to
   `main`, a weekly cron, and manually.
+- `image.yml` — the release image from the root `Dockerfile`, on the same triggers as
+  `security.yml`. Job `build` builds linux/amd64 into Docker, scans it with Trivy, smoke-tests it,
+  then builds linux/amd64 and linux/arm64 without pushing. Job `push`, only on a push to `main`,
+  rebuilds both from the GitHub Actions build cache, pushes them to `ghcr.io/<owner>/grepdocs`
+  tagged `sha-<short>` and `main` with an SBOM and provenance attached, and signs the pushed digest
+  with cosign (keyless). `make image` builds the same image locally, for the current platform only.
+
+Image workflow rules:
+
+- Only the `push` job has `packages: write` and `id-token: write`, and it runs only on a push to
+  `main`: a PR, including one from a fork, never pushes or signs. Keep any new step that needs a
+  write permission in that job.
+- Both platforms build on every PR. The Dockerfile's build stages run on `$BUILDPLATFORM` and Go
+  cross-compiles, so arm64 needs no QEMU; keep the final stage free of `RUN`, or it would.
+- The scan fails on **fixable** HIGH and CRITICAL findings only (`ignore-unfixed`), in OS packages,
+  in the Go binary (modules and the Go standard library) and secrets in the image. A finding with
+  no fix would fail every build with nothing to do about it. The table goes to the job summary.
+  Unlike govulncheck, the scan cannot tell whether vulnerable code is reachable: a Go security
+  release fails it until the `toolchain` line in `go.mod` and the `golang` tag of the root
+  `Dockerfile` are bumped together (see below). To accept a finding, add its ID to a
+  `.trivyignore` at the repo root with a comment giving the reason and a date to review it; never
+  lower the severity or drop `exit-code`.
+- The weekly run rebuilds and rescans `main`, because new CVEs are published against an image
+  that has not changed; it does not push.
+- The smoke test runs the image with `--network host` against the job's Postgres and Redis
+  services and throwaway settings (a `TOKEN_ENCRYPTION_KEY` generated per run, masked, never
+  committed). It waits for the image's own `HEALTHCHECK`, then checks `/api/health/ready`, that `/`
+  serves the embedded UI and that an unknown `/api` path is a JSON `404 not_found`. A new required
+  setting must be added to its `docker run` too, or the image fails config validation there.
+- GHCR creates a new package private: after the first push, set it to public once in the package
+  settings. The `org.opencontainers.image.source` annotation links the package to the repository.
+- Verify a pushed image with the `cosign verify` command printed in the `push` job's summary: the
+  certificate identity is this workflow on `refs/heads/main`.
 
 Rules worth preserving:
 
@@ -48,8 +82,9 @@ Rules worth preserving:
   them: bump a version together with both checksums (take them from the release's checksum file, or
   `shasum -a 256` the archives; sqlc publishes none), and update your local golangci-lint too. Keep
   `SQLC_VERSION` equal to the version in the header of the generated `src/api/dal` files.
-- The Postgres and Redis images of the `check` job's services are the ones `docker-compose.yml`
-  runs. Dependabot bumps only the compose file, so bump the workflow's tags with it. The Postgres
+- The Postgres and Redis images of the services in `ci.yml`'s `check` job and `image.yml`'s
+  `build` job are the ones `docker-compose.yml` runs. Dependabot bumps only the compose file, so
+  bump both workflows' tags with it. The Postgres
   and Redis tests fail rather than skip when `CI` is set and `TEST_DATABASE_URL` or
   `TEST_REDIS_ADDR` is not, so a workflow that loses a variable fails instead of silently testing
   less.
