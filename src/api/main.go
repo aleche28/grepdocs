@@ -32,6 +32,8 @@ import (
 	"grepdocs/api/webui"
 )
 
+const serverPort = 3000
+
 func main() {
 	// Graceful shutdown on SIGINT/SIGTERM
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -176,7 +178,7 @@ func serve(ctx context.Context) error {
 
 	// about timeouts: https://blog.cloudflare.com/the-complete-guide-to-golang-net-http-timeouts/#httplistenandserve-is-doing-it-wrong
 	server := &http.Server{
-		Addr:              ":3000",
+		Addr:              fmt.Sprintf(":%d", serverPort),
 		Handler:           r,
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
