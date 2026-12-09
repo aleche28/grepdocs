@@ -33,7 +33,7 @@ services:
   postgres:
     # Keep the major version (18): a new major needs a dump and restore (see the guide). Keep the
     # Debian (glibc) variant: the cluster's locale and collations depend on the libc.
-    image: postgres:18.7-trixie
+    image: postgres:19.0-trixie
     restart: unless-stopped
     environment:
       POSTGRES_DB: grepdocs
