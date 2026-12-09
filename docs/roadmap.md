@@ -7,8 +7,9 @@ that needs or exposes it, rather than pushed into a separate "hardening" track. 
 `docs/requirements.md` / `docs/user-stories.md` (product spec).
 
 Each phase is a GitHub milestone named like its heading (e.g. "Phase 3 — Sync engine"), and its
-tasks are issues in that milestone (tracked on the "GrepDocs Roadmap" project). Work that belongs
-to no phase has no milestone.
+tasks are issues in that milestone (tracked on the "GrepDocs Roadmap" project). Two cross-cutting
+tracks, "Observability" and "Multi-instance", are milestones of their own, named without a number
+so the phases keep theirs. Work that belongs to no phase or track has no milestone.
 
 Order: the API and the sync engine come first, then a thin read-only UI (Phase 4) so the product
 is usable as early as possible, then a self-hosted release (Phase 5) so others can run it. Every
@@ -140,7 +141,8 @@ provider.
 Status: **done** — `POST /repositories/{id}/sync` queues a background sync (`syncqueue` +
 `reposync`) that stores the tracked branch's Markdown files in `documents` (migration `000007`).
 The state machine is in `docs/sync-engine.md`. Known gaps carried forward: `reposync` tests need a
-DB seam (#100); a sync can stay `running` until restart (#98); public repositories tracked without
+DB seam (#100); a sync can stay `running` until restart (#98, replaced by #198 in
+"Multi-instance"); public repositories tracked without
 an account sync anonymously and can hit the unauthenticated rate limit (#99).
 
 - `documents` table, GitHub branch/tree/blob methods, and the `reposync` job. **Done** — no clone:
@@ -329,9 +331,46 @@ guide (#169).
   configuration reference, setting up the Google OAuth client and the GitHub App for one's own
   instance, generating and keeping `TOKEN_ENCRYPTION_KEY`, running behind a reverse proxy, and
   upgrade notes per release.
-- Optional, the release does not wait for it: structured JSON logs with `slog` (#125).
 - Not in this phase: the hosted cloud instance, sign-in providers other than Google, a Helm chart,
-  shared accounts across users (see "Explicitly deferred").
+  shared accounts across users (see "Explicitly deferred"). Structured JSON logs (#125) moved to
+  "Observability", next.
+
+## Observability
+
+Goal: an operator can see what an instance is doing (logs, metrics and traces) in the backend of
+their choice. Planned right after Phase 5. Everything goes through OpenTelemetry with OTLP export,
+and is off unless configured, so a self-hoster who sets nothing gets today's behaviour. The
+backend side (Collector, Grafana, dashboards, alerts) is out of scope here: it goes in a separate
+deployment-examples repository.
+
+- **OpenTelemetry setup** (#197): one SDK setup shared by the three signals, the configuration,
+  and the rules every signal follows (no tokens or emails recorded, bounded metric labels). Decide
+  whether the SDK reads the standard `OTEL_*` variables itself, an exception to "only
+  `config.Load` reads the environment".
+- **Logs** (#125): JSON on stdout with `slog`, carrying the trace and span IDs, also sent over OTLP
+  when export is on.
+- **Traces** (#199): HTTP requests by route, Postgres queries by sqlc name, Redis, calls to GitHub
+  and Google, token refreshes; each sync is its own trace, linked to the request that queued it.
+- **Metrics** (#200): HTTP, the sync engine (duration, outcome, queue depth, busy workers), GitHub's
+  remaining rate limit, sign-ins, the Postgres pool, the Go runtime.
+- **Docs and a local stack** (#201): `docs/observability.md` listing every signal, and an opt-in
+  `grafana/otel-lgtm` container for development.
+
+## Multi-instance
+
+Goal: run more than one instance against one database, for rolling updates without downtime and
+for surviving the loss of a node. Not tied to a phase. Until it lands, run exactly one instance
+(in Kubernetes: one replica with the `Recreate` strategy).
+
+- **Postgres-backed sync queue with leases** (#198): the blocker. The in-memory queue and the
+  startup reset assume one server. Workers claim queued repositories from Postgres, renew a lease
+  while they run, and any instance reclaims an expired one. Replaces #98. Needs a PRD first: it
+  changes the transitions and invariants in `docs/sync-engine.md`.
+- **Shutdown for Kubernetes** (#202): readiness answers 503 on SIGTERM, running syncs get a grace
+  period, and a `SHUTDOWN_TIMEOUT` setting.
+- **Configurable sync concurrency** (#203): workers and job timeout as settings, since they
+  multiply with the number of instances.
+- **Kubernetes deployment example** (#204): likely in the deployment-examples repository.
 
 ## Phase 6 — Tracked file selection
 
@@ -432,6 +471,9 @@ These live in the "Later" milestone.
   instance safe to share between tenants.
 - **Sign-in providers other than Google** — generic OIDC, so self-hosters whose company is not on
   Google Workspace can sign in through their own identity provider.
+- **Rotating `TOKEN_ENCRYPTION_KEY`** (#205) — versioned keys, so the key can change without
+  every user linking GitHub again. Needed before a hosted instance, and by operators whose policy
+  requires rotation.
 - **Multi-user / shared accounts** — out of scope. This roadmap's multi-account work is
   multiple accounts *per user*, not accounts shared across users; `docs/api.md` treats users as
   private with no collaboration model, and revisiting that is a bigger product decision than this

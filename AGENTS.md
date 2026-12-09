@@ -165,8 +165,8 @@ under `.agents/skills`, never inside `.claude/skills`.
   commits; never edited by hand.
 - `docs/roadmap.md` — phased build-out plan (not dated), interleaving new features with the open
   `tech-debt` issues each phase depends on or exposes. Update it as phases complete or scope shifts.
-  Each phase is a GitHub milestone of the same name whose issues are its tasks; user stories are
-  not tracked as issues.
+  Each phase is a GitHub milestone of the same name whose issues are its tasks, and so are the two
+  unnumbered tracks, "Observability" and "Multi-instance"; user stories are not tracked as issues.
 - `docs/roadmap-stakeholders.md` — non-technical companion to `docs/roadmap.md`: same plan grouped
   into Now/Next/Later, feature language only. Keep the two in sync when phases change.
 
