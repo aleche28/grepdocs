@@ -5,6 +5,10 @@ The API is configured only through environment variables. Locally, `make env` co
 variables in the environment (a container, a compose file, a service manager) and leave out the
 file. A variable already set in the environment wins over the same one in `.env`.
 
+To run the release image with Docker Compose, follow the [self-hosting guide](howto/self-hosting.md):
+its `deploy/compose.yaml` sets the database, Redis, URL and proxy settings, and passes on every other
+setting in a `.env` next to it.
+
 The API checks every setting before it connects to anything. If any is missing or invalid, it stops
 and lists all of them at once, naming each variable and the problem, never its value.
 

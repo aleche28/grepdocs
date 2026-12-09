@@ -113,7 +113,7 @@ Rules worth preserving:
   which shares the module graph) requiring a newer Go raises it silently.
 - Versions: govulncheck is pinned by the `tool` directive in `go.mod`, UI packages by
   `package-lock.json`, actions by commit SHA with a `# vX.Y.Z` comment, and images by tag in
-  `docker-compose.yml` and the `FROM` lines of `.devcontainer/Dockerfile` and the root
+  `docker-compose.yml`, `deploy/compose.yaml` and the `FROM` lines of `.devcontainer/Dockerfile` and the root
   `Dockerfile`; Dependabot (`.github/dependabot.yml`) bumps all of them, and the dev container
   features, weekly. The one exception is the distroless base of the root `Dockerfile`, pinned by
   tag and digest: it has no version tags, so the digest is the only pin, and Dependabot bumps it.
@@ -125,8 +125,9 @@ Rules worth preserving:
   `shasum -a 256` the archives; sqlc publishes none), and update your local golangci-lint too. Keep
   `SQLC_VERSION` equal to the version in the header of the generated `src/api/dal` files.
 - The Postgres and Redis images of the services in `ci.yml`'s `check` job and `image.yml`'s
-  `build` job are the ones `docker-compose.yml` runs. Dependabot bumps only the compose file, so
-  bump both workflows' tags with it. The Postgres
+  `build` job are the ones `docker-compose.yml` and `deploy/compose.yaml` run. Dependabot bumps
+  both compose files in one PR per image, but not the workflows, so bump both workflows' tags with
+  it. The Postgres
   and Redis tests fail rather than skip when `CI` is set and `TEST_DATABASE_URL` or
   `TEST_REDIS_ADDR` is not, so a workflow that loses a variable fails instead of silently testing
   less.

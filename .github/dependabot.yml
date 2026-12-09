@@ -59,9 +59,17 @@ updates:
       prefix: chore
       include: scope
 
-  # images in the root docker-compose.yml (Postgres, Redis, pgAdmin)
+  # images in the root docker-compose.yml (Postgres, Redis, pgAdmin) and deploy/compose.yaml, the
+  # production setup (Postgres, Redis, Caddy): one PR per image bumps it in both files
   - package-ecosystem: docker-compose
-    directory: /
+    directories:
+      - /
+      - /deploy
+    groups:
+      compose-images:
+        group-by: dependency-name
+        patterns:
+          - "*"
     schedule:
       interval: weekly
       day: monday

@@ -23,7 +23,8 @@ Configuration is read in one place: `main.go` loads `.env` when there is one, th
 every setting and reports all invalid ones at once, naming the variable but never its value. No
 other package reads the environment: a router that needs a setting (for example `FRONTEND_URL`)
 takes it as a constructor argument. A new setting goes in `config.Config`, `config/config_test.go`,
-`src/api/.env.example` and `docs/configuration.md` in the same change.
+`src/api/.env.example` and `docs/configuration.md` in the same change (and `deploy/.env.example`
+if operators are expected to set it).
 
 ```
 http.Server (explicit timeouts, graceful shutdown on SIGINT/SIGTERM)

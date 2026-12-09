@@ -1,0 +1,101 @@
+# Production deployment: GrepDocs with Postgres, Redis, and Caddy for HTTPS.
+# The guide is docs/howto/self-hosting.md. Put this file, Caddyfile and .env (from .env.example)
+# in one folder and run `docker compose up -d` there.
+#
+# This is not the development setup: that is docker-compose.yml at the repo root. Both are named
+# grepdocs: on a server that runs both, set COMPOSE_PROJECT_NAME in .env (see the guide).
+name: grepdocs
+
+services:
+
+  grepdocs:
+    image: ghcr.io/aleche28/grepdocs:${GREPDOCS_VERSION:?set GREPDOCS_VERSION in .env}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    # Every setting in .env reaches the API (docs/configuration.md), which stops at startup and
+    # names each missing or invalid one. The values below depend on this setup and win over .env.
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://grepdocs:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@postgres:5432/grepdocs?sslmode=disable
+      REDIS_ADDR: redis:6379
+      FRONTEND_URL: https://${GREPDOCS_DOMAIN:?set GREPDOCS_DOMAIN in .env}
+      GOOGLE_REDIRECT_URL: https://${GREPDOCS_DOMAIN}/api/auth/google/callback
+      GITHUB_REDIRECT_URL: https://${GREPDOCS_DOMAIN}/api/accounts/github/callback
+      # Only the containers on this network can reach the API: the reverse proxy, or with the port
+      # published on 127.0.0.1, the host through the network's gateway.
+      TRUSTED_PROXIES: ${GREPDOCS_SUBNET:-172.31.250.0/24}
+    # No ports: Caddy reaches the API on the network. The image's HEALTHCHECK checks it is ready.
+
+  postgres:
+    # Keep the major version (18): a new major needs a dump and restore (see the guide). Keep the
+    # Debian (glibc) variant: the cluster's locale and collations depend on the libc.
+    image: postgres:18.7-trixie
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: grepdocs
+      POSTGRES_USER: grepdocs
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      # Postgres 18+ images keep data in a per-version folder under this path, not in .../data
+      - pgdata:/var/lib/postgresql
+    # every second while starting, then every 30s (start_interval needs Docker Engine 25+)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U grepdocs -d grepdocs"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  redis:
+    # Sessions and rate limit counters. No password: only this network reaches it.
+    image: redis:8.6-alpine
+    restart: unless-stopped
+    volumes:
+      - redis:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      start_period: 30s
+      start_interval: 1s
+      interval: 30s
+      timeout: 3s
+      retries: 3
+
+  caddy:
+    # HTTPS with a certificate from Let's Encrypt, renewed automatically. Started only with the
+    # `caddy` profile (COMPOSE_PROFILES=caddy in .env): leave it out to use your own reverse proxy.
+    # It answers 502 until the API is ready.
+    image: caddy:2.11.9-alpine
+    profiles: ["caddy"]
+    restart: unless-stopped
+    environment:
+      GREPDOCS_DOMAIN: ${GREPDOCS_DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # certificates and the ACME account: keep it, or Caddy asks for new certificates on every
+      # start and hits Let's Encrypt's rate limits
+      - caddy-data:/data
+      - caddy-config:/config
+
+networks:
+  default:
+    ipam:
+      config:
+        # Fixed so TRUSTED_PROXIES can name it. Change GREPDOCS_SUBNET if it overlaps a network
+        # you already have.
+        - subnet: ${GREPDOCS_SUBNET:-172.31.250.0/24}
+
+# `docker compose down` keeps these; `docker compose down -v` deletes them and the data in them.
+volumes:
+  pgdata:
+  redis:
+  caddy-data:
+  caddy-config:
