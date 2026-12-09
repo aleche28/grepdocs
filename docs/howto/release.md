@@ -8,7 +8,8 @@ How it works:
 1. On every push to `main`, the **Release** workflow (`.github/workflows/release.yml`) runs
    [release-please](https://github.com/googleapis/release-please). It reads the conventional
    commits since the last release and keeps one PR open, titled `chore: release X.Y.Z`, which
-   sets the next version in `.release-please-manifest.json` and adds its section to
+   sets the next version in `.release-please-manifest.json` and `GREPDOCS_VERSION` in
+   `deploy/.env.example` (`extra-files` in `release-please-config.json`), and adds its section to
    `CHANGELOG.md`.
 2. Merging that PR makes the next run tag the merge commit `vX.Y.Z` and create the GitHub release,
    with the PR's changelog section as its notes.

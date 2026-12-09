@@ -16,6 +16,9 @@ Reference: <https://docs.github.com/en/apps/creating-github-apps/registering-a-g
 
 ## Register the app
 
+Step 4 of the [self-hosting guide](self-hosting.md) gives operators the same form values and
+permissions: change both together.
+
 Create one app per environment (e.g. `GrepDocs (dev)` for local development and `GrepDocs` for
 production). Callback URLs and installation targets differ, and keeping them separate means a dev
 secret can never touch production users.

@@ -75,7 +75,7 @@ commands from `src/ui`. The Makefile at the repo root wraps them and handles the
   per request and always pass `r.Context()` to DB and outbound calls.
 - Only `config.Load` reads the environment; `main.go` passes each setting to what needs it. A new
   setting is added to `config`, its tests, `src/api/.env.example` and `docs/configuration.md`
-  together.
+  together, and to `deploy/.env.example` if operators are expected to set it.
 - Sessions are hand-rolled on purpose: do not swap in `scs` or another library unilaterally.
   Handlers read the user ID with `middleware.CurrentUserID(r)`, never from the session.
 - `src/api/dal` is generated, never hand-edited. Schema change: a new migration in
@@ -159,8 +159,10 @@ under `.agents/skills`, never inside `.claude/skills`.
 - `docs/prd/` — one PRD per feature issue (`NNN-name.md`, by issue number): problem, decisions,
   API and UI changes, acceptance criteria, follow-up issues. Agreed before implementation; check it
   before building the issue it names.
-- `docs/howto/` — Google OAuth setup, GitHub App setup, migrations and the `migrate` command, sqlc usage,
-  running the dev container on a remote machine over SSH, cutting a release.
+- `docs/howto/` — self-hosting (with `deploy/`: the production compose file, Caddyfile and `.env`
+  template, kept in step with `docs/configuration.md`), Google OAuth setup, GitHub App setup,
+  migrations and the `migrate` command, sqlc usage, running the dev container on a remote machine
+  over SSH, cutting a release.
 - `CHANGELOG.md` — one section per release, written by release-please from the conventional
   commits; never edited by hand.
 - `docs/roadmap.md` — phased build-out plan (not dated), interleaving new features with the open

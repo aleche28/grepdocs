@@ -1,0 +1,5 @@
+# Caddy in front of GrepDocs (compose.yaml, `caddy` profile); see docs/howto/self-hosting.md.
+{$GREPDOCS_DOMAIN} {
+	encode zstd gzip
+	reverse_proxy grepdocs:3000
+}

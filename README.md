@@ -5,6 +5,10 @@ GrepDocs is a centralized tool to search, browse, and edit documentation across 
 This repository contains the **backend API** (`src/api`, Go) and the **web UI** (`src/ui`, React +
 TypeScript, built with Vite). The UI is being built in Phase 4 of `docs/roadmap.md`.
 
+To run GrepDocs on your own server, follow [`docs/howto/self-hosting.md`](docs/howto/self-hosting.md):
+Docker Compose with the release image, Postgres, Redis and Caddy for HTTPS (`deploy/`). The rest of
+this file is about developing it.
+
 ## Dev container (recommended)
 
 `.devcontainer/` builds an environment with Go, Node, and every tool below at the versions CI uses,
@@ -178,6 +182,7 @@ Neovim), or saves will disagree with `make fmt`.
 
 ```
 docker-compose.yml     # Postgres + Redis + pgAdmin (repo root)
+deploy/                # Production compose file, Caddyfile and .env template (self-hosting guide)
 .devcontainer/         # Dev container: image with pinned tools, compose overlay, post-create script
 Makefile               # Wraps the common workflows
 .github/               # CI workflows (ci.yml, security.yml) + Dependabot config
@@ -206,6 +211,7 @@ docs/                  # Requirements, user stories, how-to guides
 - `AGENTS.md` — development conventions and commands for tooling/agents
 - `docs/requirements.md`, `docs/user-stories.md` — product spec
 - `docs/configuration.md` — every environment variable the API reads
+- `docs/howto/self-hosting.md` — running GrepDocs on your own server with Docker Compose and HTTPS
 - `docs/howto/setup-google-auth.md` — Google OAuth setup
 - `docs/howto/setup-github-app.md` — GitHub App registration, credentials, and installation
 - `docs/howto/database-migrations.md` — migrations: writing them, how the API applies them at
