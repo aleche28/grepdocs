@@ -41,8 +41,14 @@ it themselves, comes later.
   people with an email address at your company). It comes with a step-by-step setup guide, and
   with what makes it safe to open up to others: protection against misuse (such as too many
   requests at once), and a clear message when signing in with Google fails.
+- **See what your GrepDocs server is doing.** For whoever runs GrepDocs: activity logs,
+  performance figures and step-by-step timings of each request and each update, ready to send to
+  standard monitoring tools (such as Grafana). It is off until you turn it on.
 
 ## Later
+
+- **Run several copies of GrepDocs side by side.** For larger setups, such as Kubernetes: install
+  updates without downtime, and keep working if one server goes down.
 
 - **Choose which files count as documentation.** Include or exclude specific files and folders
   instead of every Markdown file in the repository.
@@ -69,6 +75,8 @@ it themselves, comes later.
   anything — the same product as the one you can install yourself.
 - **Signing in with your company's own login.** Besides Google, for companies that use another
   sign-in provider.
+- **Changing the server's encryption key.** Replacing the key that protects stored GitHub access
+  without everyone having to reconnect GitHub.
 - **Signing in with more than one identity.** For example email and GitHub, merged into one
   account. Suggested by the community and under consideration.
 - **Sharing an account across multiple users.** Each linked account belongs to one person, even
