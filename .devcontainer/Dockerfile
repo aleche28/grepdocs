@@ -3,7 +3,7 @@
 
 # Only the toolchain is taken from here. GOTOOLCHAIN stays auto (go.env), so a newer `toolchain`
 # line in src/api/go.mod is downloaded on first use, as on the host; keep this tag in step anyway.
-FROM golang:1.27.4-trixie AS go
+FROM golang:1.27.5-trixie AS go
 
 FROM mcr.microsoft.com/devcontainers/base:2.2.6-trixie
 
