@@ -53,7 +53,7 @@ services:
 
   redis:
     # Sessions and rate limit counters. No password: only this network reaches it.
-    image: redis:8.6-alpine
+    image: redis:8.12-alpine
     restart: unless-stopped
     volumes:
       - redis:/data
