@@ -25,7 +25,7 @@ RUN npm run build
 # Keep the tag in step with the toolchain line in src/api/go.mod, as in .devcontainer/Dockerfile.
 # The image sets GOTOOLCHAIN=local, so a newer toolchain line is not downloaded here: the build
 # uses this Go, and fails only if the go line in go.mod asks for a newer one.
-FROM --platform=$BUILDPLATFORM golang:1.27.4-trixie AS api
+FROM --platform=$BUILDPLATFORM golang:1.27.5-trixie AS api
 WORKDIR /src/api
 COPY src/api/ ./
 # where go:embed picks the UI up (webui/webui.go), as `make ui-embed` does locally
