@@ -13,7 +13,7 @@
 
 # --- UI ---------------------------------------------------------------------------------------
 # Keep the tag in step with src/ui/.nvmrc. The output is plain JS and CSS, the same on every platform.
-FROM --platform=$BUILDPLATFORM node:26.14.0-trixie-slim AS ui
+FROM --platform=$BUILDPLATFORM node:26.15.0-trixie-slim AS ui
 WORKDIR /src/ui
 # the lock file first, so the dependency layer is reused until it changes
 COPY src/ui/package.json src/ui/package-lock.json ./
